@@ -56,6 +56,11 @@ void loadConfig() {
         home = std::string(n && n < MAX_PATH ? buffer : ".") + "\\Gaucho";
     }
     CreateDirectoryA(home.c_str(), nullptr);
+    // Se conservan los registros de los últimos arranques: gaucho.1.log es el anterior a éste.
+    for (int i = 4; i >= 0; --i) {
+        const std::string from = home + (i ? "\\gaucho." + std::to_string(i) + ".log" : "\\gaucho.log");
+        MoveFileExA(from.c_str(), (home + "\\gaucho." + std::to_string(i + 1) + ".log").c_str(), MOVEFILE_REPLACE_EXISTING);
+    }
     logFile = _fsopen((home + "\\gaucho.log").c_str(), "w", _SH_DENYWR);
     const std::string ini = home + "\\gaucho.ini";
     if (GetFileAttributesA(ini.c_str()) == INVALID_FILE_ATTRIBUTES) {
@@ -91,7 +96,8 @@ struct Telemetry {
     scs_value_dplacement_t truck, trailer;
     scs_value_fplacement_t cabinOffset, headOffset;
     scs_value_fvector_t cabin, head;
-    float speed;
+    float speed, steering;
+    uint16_t lights;
     bool hasTruck, trailerConnected, paused;
 } telemetry{};
 
@@ -108,6 +114,8 @@ void publish() {
     local.truck = truck;
     local.trailer = trailer;
     local.speed = telemetry.speed;
+    local.steering = int8_t(std::lround(std::clamp(telemetry.steering, -1.0f, 1.0f) * 127));
+    local.lights = telemetry.lights;
     local.flags = uint8_t((telemetry.hasTruck ? HAS_POSITION : 0) | (telemetry.trailerConnected ? HAS_TRAILER : 0) |
                           (telemetry.paused ? PAUSED : 0));
     camera.position = position(truck) + truckRotation * (toVec(telemetry.cabin) + toVec(telemetry.cabinOffset.position)) +
@@ -123,7 +131,7 @@ void moveTrucks() {
         const double now = nowMs();
         std::lock_guard lock(stateMutex);
         for (const auto& [id, r] : remotes)
-            if (const Vehicle v = r.track.at(now); v.flags & HAS_POSITION) wanted.push_back({id, v.truck, v.speed});
+            if (const Vehicle v = r.track.at(now); v.flags & HAS_POSITION) wanted.push_back({id, v.truck, v.speed, v.steering, v.lights});
     }
     const auto visible = updateTrucks(telemetry.hasTruck && !telemetry.paused, toPose(telemetry.truck), wanted);
     std::lock_guard lock(stateMutex);
@@ -158,8 +166,12 @@ SCSAPI_VOID onTrailer(const scs_string_t, const scs_u32_t, const scs_value_t* co
 SCSAPI_VOID onPlacement(const scs_string_t, const scs_u32_t, const scs_value_t* const v, const scs_context_t target) {
     if (v) *static_cast<scs_value_fplacement_t*>(target) = v->value_fplacement;
 }
-SCSAPI_VOID onSpeed(const scs_string_t, const scs_u32_t, const scs_value_t* const v, const scs_context_t) {
-    if (v) telemetry.speed = v->value_float.value;
+SCSAPI_VOID onFloat(const scs_string_t, const scs_u32_t, const scs_value_t* const v, const scs_context_t target) {
+    if (v) *static_cast<float*>(target) = v->value_float.value;
+}
+SCSAPI_VOID onLight(const scs_string_t, const scs_u32_t, const scs_value_t* const v, const scs_context_t light) {
+    const auto bit = uint16_t(reinterpret_cast<uintptr_t>(light));
+    telemetry.lights = uint16_t(v && v->value_bool.value ? telemetry.lights | bit : telemetry.lights & ~bit);
 }
 SCSAPI_VOID onTrailerConnected(const scs_string_t, const scs_u32_t, const scs_value_t* const v, const scs_context_t) {
     if (v) telemetry.trailerConnected = v->value_bool.value != 0;
@@ -200,6 +212,9 @@ void networkLoop() {
     uint64_t nonce = 0, session = 0;
     uint32_t seq = 0;
     double nextHello = 0, nextState = 0, lastServer = 0;
+    int unanswered = 0;
+    // Un socket nuevo toma la red actual: el viejo queda atado a la dirección que tenía la PC al abrirlo.
+    const auto reopen = [&] { closesocket(s); s = INVALID_SOCKET; session = 0; unanswered = 0; connected = false; };
     while (running) {
         double now = nowMs();
         if (s == INVALID_SOCKET) {
@@ -213,14 +228,19 @@ void networkLoop() {
         }
         if (session && now - lastServer > 3000) {
             logLine("Servidor sin respuesta; reconectando");
-            connected = false; session = 0;
-            nonce = uint64_t(random()) << 32 | random();
+            reopen();
+            continue;
+        }
+        if (!session && unanswered >= 5 && now >= nextHello) {
+            logLine("El servidor no contesta; se abre otra conexion");
+            reopen();
+            continue;
         }
         if (!session && now >= nextHello) {
             nextHello = now + 1000;
             auto m = message<Hello>(HELLO);
             m.nonce = nonce; writeName(m.name, config.name);
-            transmit(s, m);
+            transmit(s, m); ++unanswered;
         }
         if (session && now >= nextState) {
             nextState = (std::max)(nextState + 50, now);
@@ -391,7 +411,14 @@ SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version, const scs_telemetry_in
             logLine("Canal no disponible: %s", name);
     };
     channel(SCS_TELEMETRY_TRUCK_CHANNEL_world_placement, SCS_VALUE_TYPE_dplacement, onTruck, nullptr);
-    channel(SCS_TELEMETRY_TRUCK_CHANNEL_speed, SCS_VALUE_TYPE_float, onSpeed, nullptr);
+    channel(SCS_TELEMETRY_TRUCK_CHANNEL_speed, SCS_VALUE_TYPE_float, onFloat, &telemetry.speed);
+    channel(SCS_TELEMETRY_TRUCK_CHANNEL_effective_steering, SCS_VALUE_TYPE_float, onFloat, &telemetry.steering);
+    const std::pair<const char*, Light> lights[] = {
+        {SCS_TELEMETRY_TRUCK_CHANNEL_light_parking, PARKING}, {SCS_TELEMETRY_TRUCK_CHANNEL_light_low_beam, LOW_BEAM},
+        {SCS_TELEMETRY_TRUCK_CHANNEL_light_high_beam, HIGH_BEAM}, {SCS_TELEMETRY_TRUCK_CHANNEL_light_brake, BRAKE},
+        {SCS_TELEMETRY_TRUCK_CHANNEL_light_reverse, REVERSE}, {SCS_TELEMETRY_TRUCK_CHANNEL_lblinker, LEFT_BLINKER},
+        {SCS_TELEMETRY_TRUCK_CHANNEL_rblinker, RIGHT_BLINKER}, {SCS_TELEMETRY_TRUCK_CHANNEL_electric_enabled, ELECTRIC}};
+    for (const auto& [name, light] : lights) channel(name, SCS_VALUE_TYPE_bool, onLight, reinterpret_cast<void*>(uintptr_t(light)));
     channel(SCS_TELEMETRY_TRUCK_CHANNEL_cabin_offset, SCS_VALUE_TYPE_fplacement, onPlacement, &telemetry.cabinOffset);
     channel(SCS_TELEMETRY_TRUCK_CHANNEL_head_offset, SCS_VALUE_TYPE_fplacement, onPlacement, &telemetry.headOffset);
     channel(SCS_TELEMETRY_TRAILER_CHANNEL_world_placement, SCS_VALUE_TYPE_dplacement, onTrailer, nullptr);

@@ -8,7 +8,7 @@ import { startServer } from '../src/server.ts';
 
 const pose = (x: number): proto.Pose => ({ x, y: 1, z: -2, heading: 0.25, pitch: 0, roll: 0 });
 const vehicle = (seq: number, x: number): proto.Vehicle =>
-  ({ seq, timeMs: seq * 50, flags: 3, truck: pose(x), speed: 5, trailer: pose(x + 7) });
+  ({ seq, timeMs: seq * 50, flags: 3, truck: pose(x), speed: 5, trailer: pose(x + 7), steering: -100, lights: 0x81 });
 
 async function client(port: number, nonce: bigint, name: string) {
   const udp = createSocket('udp4'); udp.bind(0, '127.0.0.1'); await once(udp, 'listening');

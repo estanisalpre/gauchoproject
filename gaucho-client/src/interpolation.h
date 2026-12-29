@@ -35,6 +35,7 @@ public:
         const double k = ((std::min)(t, b.timeMs + kMaxExtrapolationMs) - a.timeMs) / span;
         Vehicle r = b;
         r.truck = mix(a.truck, b.truck, k);
+        r.steering = int8_t(std::lround(a.steering + (b.steering - a.steering) * (std::min)(k, 1.0)));
         if (a.flags & b.flags & HAS_TRAILER) r.trailer = mix(a.trailer, b.trailer, k);
         return r;
     }

@@ -9,8 +9,10 @@ const HEADER = 6;
 export const Type = { HELLO: 1, WELCOME: 2, STATE: 3, SNAPSHOT: 4, BYE: 5, REJECT: 6 } as const;
 export const Flag = { POSITION: 1, TRAILER: 2, PAUSED: 4 } as const;
 
+export const Light = { PARKING: 1, LOW_BEAM: 2, HIGH_BEAM: 4, BRAKE: 8, REVERSE: 16, LEFT: 32, RIGHT: 64, ELECTRIC: 128 } as const;
+
 export interface Pose { x: number; y: number; z: number; heading: number; pitch: number; roll: number }
-export interface Vehicle { seq: number; timeMs: number; flags: number; truck: Pose; speed: number; trailer: Pose }
+export interface Vehicle { seq: number; timeMs: number; flags: number; truck: Pose; speed: number; trailer: Pose; steering: number; lights: number }
 export interface RemotePlayer { id: number; name: string; vehicle: Vehicle }
 
 export type ClientMessage =
@@ -44,11 +46,13 @@ function readPose(b: Buffer, o: number): Pose {
 function writeVehicle(b: Buffer, o: number, v: Vehicle): void {
   b.writeUInt32LE(v.seq, o); b.writeUInt32LE(v.timeMs, o + 4); b.writeUInt8(v.flags, o + 8);
   writePose(b, o + 9, v.truck); b.writeFloatLE(v.speed, o + 45); writePose(b, o + 49, v.trailer);
+  b.writeInt8(v.steering, o + 85); b.writeUInt16LE(v.lights, o + 87);
 }
 function readVehicle(b: Buffer, o: number): Vehicle {
   return {
     seq: b.readUInt32LE(o), timeMs: b.readUInt32LE(o + 4), flags: b.readUInt8(o + 8),
     truck: readPose(b, o + 9), speed: b.readFloatLE(o + 45), trailer: readPose(b, o + 49),
+    steering: b.readInt8(o + 85), lights: b.readUInt16LE(o + 87),
   };
 }
 const finitePose = (p: Pose): boolean => Object.values(p).every(Number.isFinite);

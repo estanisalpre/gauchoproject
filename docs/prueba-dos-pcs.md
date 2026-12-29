@@ -49,3 +49,14 @@ con los camiones quietos.
   en el pasado, más el envío y la red. Pendiente: compensarlo con la velocidad.
 - **Mapa Ceibo 2.7:** sin los DLC de mapas que usa, ETS2 se cierra al cargar. En el registro
   faltaban piezas de Road to the Black Sea, Iberia, Italia, Scandinavia y Beyond the Baltic Sea.
+
+## Resultado con camiones reales (2026-12-29)
+
+Cada uno ve el Scania del otro en su lugar durante más de 7 minutos, sin errores del motor.
+
+- **Choques:** los camiones se traspasan. Pendiente.
+- **Conexión:** la segunda PC se cayó dos veces a los ~30 s y hubo que reiniciar el juego; la tercera
+  aguantó. Causa sin confirmar: el registro de esas sesiones se había sobrescrito. Desde entonces el
+  plugin abre un socket nuevo al reconectar y guarda los 5 registros anteriores, y el servidor
+  escribe `gaucho-server/logs/servidor.log`.
+- **Tráfico y cargas:** cada PC genera los suyos.

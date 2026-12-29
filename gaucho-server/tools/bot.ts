@@ -2,6 +2,7 @@
 // Uso: node tools/bot.ts [host] [nombre] [x y z]
 // Sin coordenadas, sigue al primer jugador real que vea.
 // Con --quieto se cruza 30 m delante de ese jugador y no se mueve (para calibrar el fov).
+// Cambia de luces cada 4 s; quieto, además mueve el volante de lado a lado.
 import { createSocket } from 'node:dgram';
 import { randomBytes } from 'node:crypto';
 import * as proto from '../src/protocol.ts';
@@ -47,7 +48,10 @@ setInterval(() => {
     x: c.x + Math.cos(angle) * RADIUS, y: c.y, z: c.z - Math.sin(angle) * RADIUS,
     heading: (angle / (2 * Math.PI)) % 1, pitch: 0, roll: 0,
   });
+  const { PARKING, LOW_BEAM, HIGH_BEAM, BRAKE, REVERSE, LEFT, RIGHT, ELECTRIC } = proto.Light;
+  const shows = [0, PARKING | LOW_BEAM, PARKING | LOW_BEAM | HIGH_BEAM, BRAKE, REVERSE, LEFT, RIGHT, LEFT | RIGHT];
   udp.send(proto.encodeState(session, {
+    steering: still ? Math.round(Math.sin(now / 1500) * 127) : 30, lights: ELECTRIC | shows[Math.floor(now / 4000) % shows.length]!,
     seq: ++seq, timeMs: Math.floor(now), speed: SPEED, truck: at(a), trailer: at(a - 7 / RADIUS),
     flags: center ? proto.Flag.POSITION | proto.Flag.TRAILER : 0,
   }), port, host);

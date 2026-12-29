@@ -20,12 +20,16 @@ Si cambia un campo, se incrementa la versión y se actualizan ambas.
 | 6 | REJECT | S→C | `u64 nonce` (eco), `u8 reason` (1 = lleno) |
 
 `Vehicle` (89 bytes): `u32 seq`, `u32 timeMs` (reloj del emisor), `u8 flags`,
-`Pose truck`, `f32 speed` (m/s), `Pose trailer`, `u32 reserved`.
+`Pose truck`, `f32 speed` (m/s), `Pose trailer`, `i8 steering` (-127..127, positivo a la
+izquierda), `u8 reserved`, `u16 lights`.
 
 `Pose` (36 bytes): `f64 x, y, z` (metros, mundo de ETS2), `f32 heading, pitch, roll`
 (en vueltas: 0..1 = 0..360°, igual que el SDK).
 
 `flags`: 1 = tiene posición, 2 = tiene trailer, 4 = juego en pausa.
+
+`lights`: 1 posición, 2 bajas, 4 altas, 8 freno, 16 marcha atrás, 32 giro izquierdo, 64 giro derecho,
+128 contacto. `steering` y `lights` ocupan bytes antes reservados: un cliente viejo los manda en 0.
 
 ## Reglas
 

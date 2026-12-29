@@ -48,6 +48,12 @@ int main(int argc, char** argv) {
     t.add(sample(3, 1100, 5000, 0), 101100);
     CHECK(near_(t.at(101100).truck.x, 5000));                      // teletransporte sin barrido
 
+    Track wheel;
+    Vehicle left = sample(1, 1000, 0, 0), right = sample(2, 1050, 0, 0);
+    left.steering = 100; right.steering = -100; right.lights = BRAKE;
+    wheel.add(left, 1000); wheel.add(right, 1050);
+    CHECK(std::abs(wheel.at(1025 + Track::kDelayMs).steering) <= 1 && wheel.at(9000).steering == -100 && wheel.at(9000).lights == BRAKE);
+
     char name[kNameBytes]{};
     writeName(name, std::string(23, 'a') + "\xC3\xB1");
     CHECK(readName(name) == std::string(23, 'a'));

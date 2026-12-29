@@ -1,3 +1,4 @@
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { startServer } from './server.ts';
 
 function setting(name: string, fallback: number, min: number, max: number): number {
@@ -6,9 +7,18 @@ function setting(name: string, fallback: number, min: number, max: number): numb
   return value;
 }
 
+// Queda copia en gaucho-server/logs/servidor.log para revisar desconexiones después.
+const file = new URL('../logs/servidor.log', import.meta.url);
+function log(message: string): void {
+  const line = `${new Date().toISOString()} ${message}`;
+  console.log(line);
+  try { mkdirSync(new URL('.', file), { recursive: true }); appendFileSync(file, line + '\n'); } catch { /* sin permiso de escritura */ }
+}
+
 const server = await startServer({
   udpPort: setting('GAUCHO_UDP_PORT', 4700, 1, 65535),
   httpPort: setting('GAUCHO_HTTP_PORT', 4701, 1, 65535),
+  log,
   maxPlayers: setting('GAUCHO_MAX_PLAYERS', 16, 1, 100),
 });
 for (const signal of ['SIGINT', 'SIGTERM'] as const)

@@ -12,10 +12,11 @@ constexpr size_t kNameBytes = 24;
 constexpr int kMaxPerSnapshot = 8;
 enum Type : uint8_t { HELLO = 1, WELCOME, STATE, SNAPSHOT, BYE, REJECT };
 enum Flag : uint8_t { HAS_POSITION = 1, HAS_TRAILER = 2, PAUSED = 4 };
+enum Light : uint16_t { PARKING = 1, LOW_BEAM = 2, HIGH_BEAM = 4, BRAKE = 8, REVERSE = 16, LEFT_BLINKER = 32, RIGHT_BLINKER = 64, ELECTRIC = 128 };
 
 #pragma pack(push, 1)
 struct Pose { double x, y, z; float heading, pitch, roll; };
-struct Vehicle { uint32_t seq, timeMs; uint8_t flags; Pose truck; float speed; Pose trailer; uint32_t reserved; };
+struct Vehicle { uint32_t seq, timeMs; uint8_t flags; Pose truck; float speed; Pose trailer; int8_t steering; uint8_t reserved; uint16_t lights; };
 struct Header { uint32_t magic = kMagic; uint8_t version = kVersion; uint8_t type = 0; };
 struct Hello { Header header; uint64_t nonce; char name[kNameBytes]; };
 struct Welcome { Header header; uint64_t nonce, session; uint32_t playerId; };

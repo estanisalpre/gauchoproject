@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <set>
 #include <vector>
+#include "protocol.h"
 #include "spatial.h"
 
 namespace gaucho {
@@ -13,7 +14,8 @@ struct Placement { float x, y, z; int16_t sectorX, sectorZ; float qw, qx, qy, qz
 static_assert(sizeof(Placement) == 32);
 Placement toPlacement(const Pose& pose);
 
-struct RemoteTruck { uint32_t id; Pose pose; float speed; };
+/// `steering`: -127..127, positivo a la izquierda. `lights`: combinación de Light.
+struct RemoteTruck { uint32_t id; Pose pose; float speed; int8_t steering; uint16_t lights; };
 using Logger = void (*)(const char* format, ...);
 
 /// Devuelve si este ejecutable es el conocido.

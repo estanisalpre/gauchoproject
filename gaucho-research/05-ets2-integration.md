@@ -80,7 +80,10 @@ derivada (correlación 0,99 a 1,00).
    (`ext_model` del accesorio de interior, tipo 0x19a7490 +0x180; instancia en modelo +0x280), se
    pide al armar el camión (0x4ca1b0) y se dibuja en 0x903520 sólo con nivel de detalle 0. La causa
    no se conoce: `photograph()` anota en `gaucho.log` el estado de esas piezas a los 4 y 15 s.
-   Luces: controlador +0x25c.
+   Volante: controlador +0x151 (i8, positivo a la izquierda; +0x150 es el valor anterior).
+   Luces: controlador +0x25c (+0x258 el anterior): 1 posición, 2 bajas, 4 altas, 0x20 freno,
+   0x40 giro izquierdo, 0x80 giro derecho, 0x100 marcha atrás; en Convoy 0x5000 está siempre
+   puesto con el camión encendido. Escritos por el plugin, falta verlos en el juego.
    Las piezas viajan como texto SII comprimido con zlib (controlador +0x230).
 3. **Mover** ese vehículo con las posiciones de `gaucho-server`.
 4. Sumar acoplado, ruedas, luces y accesorios.

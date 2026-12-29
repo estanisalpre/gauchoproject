@@ -29,6 +29,8 @@ struct Truck {
     uint64_t controller = 0;
     Pose pose{};
     float speed = 0;
+    int8_t steering = 0;
+    uint16_t lights = 0;
     ULONGLONG created = 0, refreshed = 0, reported = 0;
     uint32_t state[3]{};
     int photos = 0;
@@ -92,6 +94,14 @@ void removeVoice(Truck&) {
     if (session && at<uint64_t>(session, 0x40) == uint64_t(voice)) at<uint64_t>(session, 0x40) = 0;
 }
 
+/// Luces en el formato del motor, deducido de una grabación de Convoy y de 0x903890.
+uint32_t engineLights(uint16_t lights) {
+    constexpr uint32_t kMap[][2] = {{PARKING, 0x1}, {LOW_BEAM, 0x2}, {HIGH_BEAM, 0x4}, {BRAKE, 0x20}, {LEFT_BLINKER, 0x40},
+                                    {RIGHT_BLINKER, 0x80}, {REVERSE, 0x100}, {ELECTRIC, 0x5000}};
+    uint32_t result = 0;
+    for (const auto& [ours, engine] : kMap) if (lights & ours) result |= engine;
+    return result;
+}
 void place(Truck& t) {
     const uint64_t c = t.controller;
     const Placement where = toPlacement(t.pose);
@@ -100,6 +110,8 @@ void place(Truck& t) {
     const float velocity[3] = {float(v.x), float(v.y), float(v.z)};
     memcpy(&at<uint8_t>(c, 0x1f0), velocity, sizeof velocity);
     memcpy(&at<uint8_t>(c, 0x1fc), velocity, sizeof velocity);
+    at<int8_t>(c, 0x150) = at<int8_t>(c, 0x151) = t.steering;  // valor anterior y actual
+    at<uint32_t>(c, 0x258) = at<uint32_t>(c, 0x25c) = engineLights(t.lights);
     if (const uint64_t vehicle = vehicleOf(t)) {
         // Sin hora de red el motor alterna entre la ubicación del controlador y esta copia.
         const uint64_t motion = vehicle + 0x88;
@@ -216,7 +228,7 @@ std::set<uint32_t> updateTrucks(bool driving, const Pose& self, const std::vecto
             logLine("Camion de #%u retirado", it->first);
         } else {
             const ULONGLONG now = GetTickCount64();
-            t.pose = wanted->pose; t.speed = wanted->speed;
+            t.pose = wanted->pose; t.speed = wanted->speed; t.steering = wanted->steering; t.lights = wanted->lights;
             if (!attempt("mover", place, t)) return visible;
             if (now - t.refreshed >= 100) {
                 t.refreshed = now;
@@ -239,7 +251,7 @@ std::set<uint32_t> updateTrucks(bool driving, const Pose& self, const std::vecto
         if (trucks.count(r.id) || trucks.size() >= kMaxTrucks || distance(r.pose) > kSpawnMeters) continue;
         if (!onMainThread()) { logLine("Los cuadros no llegan por el hilo principal: sin camiones reales"); enabled = false; break; }
         Truck t;
-        t.pose = r.pose; t.speed = r.speed;
+        t.pose = r.pose; t.speed = r.speed; t.steering = r.steering; t.lights = r.lights;
         t.created = GetTickCount64();
         logLine("Creando camion para #%u a %.0f m", r.id, distance(r.pose));
         if (!(attempt("voz", placeVoice, t) && attempt("controlador", newController, t) && attempt("ubicar", place, t) &&
