@@ -1,0 +1,48 @@
+// Protocolo v0. Especificación: gaucho-protocol/README.md
+#pragma once
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <string>
+
+namespace gaucho {
+constexpr uint32_t kMagic = 0x43554147;
+constexpr uint8_t kVersion = 0;
+constexpr size_t kNameBytes = 24;
+constexpr int kMaxPerSnapshot = 8;
+enum Type : uint8_t { HELLO = 1, WELCOME, STATE, SNAPSHOT, BYE, REJECT };
+enum Flag : uint8_t { HAS_POSITION = 1, HAS_TRAILER = 2, PAUSED = 4 };
+
+#pragma pack(push, 1)
+struct Pose { double x, y, z; float heading, pitch, roll; };
+struct Vehicle { uint32_t seq, timeMs; uint8_t flags; Pose truck; float speed; Pose trailer; uint32_t reserved; };
+struct Header { uint32_t magic = kMagic; uint8_t version = kVersion; uint8_t type = 0; };
+struct Hello { Header header; uint64_t nonce; char name[kNameBytes]; };
+struct Welcome { Header header; uint64_t nonce, session; uint32_t playerId; };
+struct State { Header header; uint64_t session; Vehicle vehicle; };
+struct Bye { Header header; uint64_t session; };
+struct Reject { Header header; uint64_t nonce; uint8_t reason; };
+struct Player { uint32_t id; char name[kNameBytes]; Vehicle vehicle; };
+struct Snapshot { Header header; uint8_t count; Player players[kMaxPerSnapshot]; };
+#pragma pack(pop)
+
+static_assert(sizeof(Pose) == 36 && sizeof(Vehicle) == 89 && sizeof(Header) == 6);
+static_assert(sizeof(Hello) == 38 && sizeof(Welcome) == 26 && sizeof(State) == 103 && sizeof(Bye) == 14);
+static_assert(sizeof(Reject) == 15 && sizeof(Player) == 117);
+
+inline bool finite(const Pose& p) {
+    return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) &&
+           std::isfinite(p.heading) && std::isfinite(p.pitch) && std::isfinite(p.roll);
+}
+inline std::string readName(const char (&raw)[kNameBytes]) { return {raw, strnlen(raw, kNameBytes)}; }
+
+/// Copia UTF-8 recortando sólo en límites de carácter. `out` debe venir en cero.
+inline void writeName(char (&out)[kNameBytes], const std::string& name) {
+    size_t n = name.size();
+    if (n > kNameBytes) {
+        n = kNameBytes;
+        while (n > 0 && (static_cast<uint8_t>(name[n]) & 0xC0) == 0x80) --n;
+    }
+    memcpy(out, name.data(), n);
+}
+}  // namespace gaucho

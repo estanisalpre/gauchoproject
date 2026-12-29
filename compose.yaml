@@ -1,0 +1,8 @@
+services:
+  server:
+    build: ./gaucho-server
+    init: true
+    restart: unless-stopped
+    ports:
+      - "4700:4700/udp" # juego
+      - "4701:4701/tcp" # radar web

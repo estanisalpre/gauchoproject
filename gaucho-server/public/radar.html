@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><title>Gaucho - Radar</title>
+<style>
+  body{margin:0;background:#14181c;color:#e8eaec;font:15px system-ui,sans-serif}
+  canvas{display:block;width:100vw;height:100vh}
+  #info{position:fixed;top:12px;left:16px;white-space:pre-line;font-variant-numeric:tabular-nums}
+</style>
+<div id="info">Conectando…</div><canvas id="map"></canvas>
+<script>
+const map = document.getElementById('map'), g = map.getContext('2d'), info = document.getElementById('info');
+const color = id => `hsl(${(id * 137) % 360} 75% 62%)`;
+function draw(players) {
+  const r = devicePixelRatio, w = map.width = innerWidth * r, h = map.height = innerHeight * r;
+  if (!players.length) return;
+  const xs = players.map(p => p.vehicle.truck.x), zs = players.map(p => p.vehicle.truck.z);
+  const mid = a => (Math.min(...a) + Math.max(...a)) / 2, span = a => Math.max(...a) - Math.min(...a);
+  const cx = mid(xs), cz = mid(zs), scale = Math.min(w / (span(xs) + 80), h / (span(zs) + 80), 8 * r);
+  const box = (pose, length, fill) => {
+    g.save(); g.translate(w / 2 + (pose.x - cx) * scale, h / 2 + (pose.z - cz) * scale);
+    g.rotate(-pose.heading * 2 * Math.PI); g.fillStyle = fill;
+    const l = Math.max(length * scale, 12 * r), a = Math.max(2.5 * scale, 6 * r);
+    g.fillRect(-a / 2, -l / 2, a, l); g.fillStyle = '#fff'; g.fillRect(-a / 2, -l / 2, a, l / 6); g.restore();
+  };
+  for (const p of players) {
+    const v = p.vehicle;
+    if (v.flags & 2) box(v.trailer, 13, color(p.id));
+    box(v.truck, 6, color(p.id));
+    g.fillStyle = '#fff'; g.font = `${14 * r}px system-ui`;
+    g.fillText(p.name, w / 2 + (v.truck.x - cx) * scale + 14 * r, h / 2 + (v.truck.z - cz) * scale - 14 * r);
+  }
+}
+async function tick() {
+  try {
+    const s = await (await fetch('/players')).json();
+    info.textContent = `Conectados: ${s.connected}\n` + s.players.map(p =>
+      `#${p.id} ${p.name}: ${Math.abs(p.vehicle.speed * 3.6).toFixed(0)} km/h${p.vehicle.flags & 4 ? ' (pausa)' : ''}`).join('\n');
+    draw(s.players);
+  } catch { info.textContent = 'Sin conexión con el servidor'; }
+  setTimeout(tick, 100);
+}
+tick();
+</script></html>

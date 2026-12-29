@@ -1,0 +1,24 @@
+# gaucho-client
+
+Plugin de ETS2 (`gaucho.dll`). Lee la telemetría con el SDK oficial de SCS, la envía a
+`gaucho-server` y dibuja a los demás jugadores en una ventana transparente sobre el juego.
+No usa hooks ni modifica la memoria del juego.
+
+**Límites de esta etapa:** el otro jugador se ve como una caja de alambre con su nombre, no
+como un camión del juego. No hay colisiones, la caja se ve a través de objetos y sólo
+coincide con la cámara interior. El radar funciona con cualquier cámara.
+
+## Compilar
+
+`build.bat` (Windows, Visual Studio con C++). Resultado: `build\gaucho.dll`.
+Pruebas desde WSL: `test/e2e.sh`.
+
+## Instalar
+
+1. Copiar `gaucho.dll` en `<ETS2>\bin\win_x64\plugins\` (crear `plugins` si no existe).
+2. Abrir el juego en **ventana sin bordes**; en pantalla completa exclusiva no se ve el overlay.
+3. El primer arranque crea `%LOCALAPPDATA%\Gaucho\gaucho.ini`. Poner ahí `server` y `name`, y
+   reiniciar el juego.
+4. Si la caja no coincide con la posición real, ajustar `fov`.
+
+Diagnóstico: `%LOCALAPPDATA%\Gaucho\gaucho.log`. Para desinstalar, borrar la DLL.

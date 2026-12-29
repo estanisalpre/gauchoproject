@@ -1,0 +1,54 @@
+// Jugador simulado: circula alrededor de un punto del mapa.
+// Uso: node tools/bot.ts [host] [nombre] [x y z]
+// Sin coordenadas, sigue al primer jugador real que vea.
+import { createSocket } from 'node:dgram';
+import { randomBytes } from 'node:crypto';
+import * as proto from '../src/protocol.ts';
+
+const [host = '127.0.0.1', name = 'Bot Gaucho', x, y, z] = process.argv.slice(2);
+const port = Number(process.env.GAUCHO_UDP_PORT ?? 4700);
+let center = x === undefined ? null : { x: Number(x), y: Number(y ?? 0), z: Number(z ?? 0) };
+const RADIUS = 30, SPEED = 8;
+
+const udp = createSocket('udp4');
+let nonce = randomBytes(8).readBigUInt64LE();
+let session: bigint | null = null, seq = 0, lastServer = 0;
+udp.on('message', data => {
+  const m = proto.decodeServer(data);
+  if (m?.type === 'welcome' && m.nonce === nonce) {
+    if (session === null) console.log(`Conectado como #${m.id}`);
+    session = m.session; lastServer = performance.now();
+  } else if (m?.type === 'reject' && m.nonce === nonce) console.log('Servidor lleno');
+  else if (m?.type === 'snapshot') {
+    lastServer = performance.now();
+    const target = m.players.find(p => !p.name.startsWith('Bot'));
+    if (!center && target) {
+      const { x, y, z } = target.vehicle.truck;
+      center = { x, y, z };
+      console.log(`Circulando alrededor de ${target.name}`);
+    }
+  }
+});
+setInterval(() => {
+  if (session !== null && performance.now() - lastServer > 3000) {
+    console.log('Sin respuesta; reconectando'); session = null; seq = 0; nonce = randomBytes(8).readBigUInt64LE();
+  }
+}, 500);
+setInterval(() => { if (session === null) udp.send(proto.encodeHello(nonce, name), port, host); }, 1000);
+setInterval(() => {
+  if (session === null) return;
+  const now = performance.now(), a = (now / 1000) * SPEED / RADIUS, c = center ?? { x: 0, y: 0, z: 0 };
+  // Antihorario visto desde arriba (x este, z sur); heading 0 = norte, 0.25 = oeste.
+  const at = (angle: number): proto.Pose => ({
+    x: c.x + Math.cos(angle) * RADIUS, y: c.y, z: c.z - Math.sin(angle) * RADIUS,
+    heading: (angle / (2 * Math.PI)) % 1, pitch: 0, roll: 0,
+  });
+  udp.send(proto.encodeState(session, {
+    seq: ++seq, timeMs: Math.floor(now), speed: SPEED, truck: at(a), trailer: at(a - 7 / RADIUS),
+    flags: center ? proto.Flag.POSITION | proto.Flag.TRAILER : 0,
+  }), port, host);
+}, 50);
+process.once('SIGINT', () => {
+  if (session === null) process.exit(0);
+  udp.send(proto.encodeBye(session), port, host, () => process.exit(0));
+});

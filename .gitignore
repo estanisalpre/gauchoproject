@@ -1,0 +1,16 @@
+# Repos de terceros: se bajan con references/fetch.sh, nunca se versionan acá
+references/*/
+
+node_modules/
+dist/
+build/
+target/
+bin/
+obj/
+*.log
+.env
+.env.*
+!.env.example
+
+# Contenido pesado del juego / mods
+*.scs
