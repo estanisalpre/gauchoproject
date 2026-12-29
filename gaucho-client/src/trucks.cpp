@@ -31,6 +31,7 @@ struct Truck {
     float speed = 0;
     ULONGLONG created = 0, refreshed = 0, reported = 0;
     uint32_t state[3]{};
+    int photos = 0;
     bool visible = false;
 };
 
@@ -155,6 +156,31 @@ void report(Truck& t) {
     logLine("  camion %.1f s: banderas %04x, movimiento %u, superpuesto %u, %.1f km/h, a %.2f m de lo pedido",
             (now - t.created) / 1000.0, state[0], state[1], state[2], t.speed * 3.6, std::sqrt(x * x + y * y + z * z));
 }
+/// Anota la memoria de las partes de la cabina para estudiar por qué no se ve el interior.
+/// ReadProcessMemory devuelve error en vez de fallar si una dirección no es válida.
+void dump(const char* name, uint64_t address, uint32_t size) {
+    uint8_t bytes[0x2b0];
+    SIZE_T got = 0;
+    if (!address || !ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(address), bytes, size, &got)) {
+        logLine("  foto %s: %s", name, address ? "ilegible" : "NO EXISTE");
+        return;
+    }
+    logLine("  foto %s en %llx (juego en %llx)", name, address, base);
+    for (uint32_t i = 0; i < size; i += 32) {
+        char text[72]; int n = 0;
+        for (uint32_t j = i; j < i + 32 && j < size; ++j) n += snprintf(text + n, sizeof text - n, "%02x", bytes[j]);
+        logLine("  %s+%03x %s", name, i, text);
+    }
+}
+void photograph(Truck& t) {
+    const uint64_t vehicle = vehicleOf(t), model = at<uint64_t>(vehicle, 0x258);
+    dump("modelo", model, 0x2b0);
+    if (!model) return;
+    dump("interior", at<uint64_t>(model, 0x280), 0x160);
+    dump("ventanas", at<uint64_t>(model, 0x288), 0x160);
+    dump("conductor", at<uint64_t>(model, 0x188), 0x160);
+    dump("cabina", at<uint64_t>(model, 0x38) ? at<uint64_t*>(model, 0x30)[0] : 0, 0x160);
+}
 void convoyOpen(Truck& t) {
     const uint64_t session = at<uint64_t>(base, kSession);
     t.visible = !session || !at<uint64_t>(base, kManager) || at<uint64_t>(session, 0x10) != 0;
@@ -197,6 +223,10 @@ std::set<uint32_t> updateTrucks(bool driving, const Pose& self, const std::vecto
                 if (!attempt("actualizar", refresh, t)) return visible;
             }
             if (!attempt("informar", report, t)) return visible;
+            if (t.photos < 2 && now - t.created > (t.photos ? 15000u : 4000u)) {
+                ++t.photos;
+                if (!attempt("foto", photograph, t)) return visible;
+            }
             if (t.visible) visible.insert(it->first);
             ++it;
             continue;

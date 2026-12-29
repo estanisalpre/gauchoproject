@@ -76,7 +76,11 @@ derivada (correlación 0,99 a 1,00).
      objeto que responde siempre que no.
    - Las horas de red del controlador (+0xe8, +0xf0) empiezan en el máximo posible; la resta desborda,
      el motor pasa al estado 6 ("sin datos") y oculta el camión. En 0 usa la ubicación tal cual.
-   Pendiente: desde el frente no se ve el interior de la cabina. Luces: controlador +0x25c.
+   Pendiente (cosmético): desde el frente no se ve el interior de la cabina. Es una pieza aparte
+   (`ext_model` del accesorio de interior, tipo 0x19a7490 +0x180; instancia en modelo +0x280), se
+   pide al armar el camión (0x4ca1b0) y se dibuja en 0x903520 sólo con nivel de detalle 0. La causa
+   no se conoce: `photograph()` anota en `gaucho.log` el estado de esas piezas a los 4 y 15 s.
+   Luces: controlador +0x25c.
    Las piezas viajan como texto SII comprimido con zlib (controlador +0x230).
 3. **Mover** ese vehículo con las posiciones de `gaucho-server`.
 4. Sumar acoplado, ruedas, luces y accesorios.

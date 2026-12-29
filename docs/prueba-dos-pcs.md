@@ -29,6 +29,9 @@ Para la segunda PC: `gaucho-client/pack.sh <IP del servidor>` arma `gaucho-clien
 copiar esa carpeta y abrir `instalar.bat` con ETS2 cerrado. Usar un `name` distinto en cada una.
 Ir a la misma ciudad y encontrarse.
 
+Con ETS2 1.53.3.14 cada uno ve un Scania real en lugar de la caja (el acoplado sigue siendo una
+caja). No se probaron los choques: mantener distancia.
+
 ## Qué anotar
 
 - ¿Aparecen los dos en http://localhost:4701?
