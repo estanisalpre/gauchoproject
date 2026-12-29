@@ -111,7 +111,9 @@ void placeVoice() {
     if (!slot) slot = uint64_t(voice);
 }
 void removeVoice() {
-    uint64_t& slot = at<uint64_t>(at<uint64_t>(base, kSession), 0x40);
+    const uint64_t session = at<uint64_t>(base, kSession);
+    if (!session) return;  // el juego ya la destruyó al cerrarse
+    uint64_t& slot = at<uint64_t>(session, 0x40);
     if (slot == uint64_t(voice)) slot = 0;
 }
 uint64_t vehicle() { return controller ? at<uint64_t>(controller, 0x218) : 0; }
