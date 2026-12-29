@@ -15,6 +15,8 @@ set FLAGS=/nologo /std:c++17 /utf-8 /O2 /W4 /WX /EHsc /MT /DNOMINMAX /DWIN32_LEA
 cl %FLAGS% /LD src\plugin.cpp src\render.cpp /Fe:build\gaucho.dll /link /DEF:src\gaucho.def ws2_32.lib user32.lib gdi32.lib || goto :fail
 cl %FLAGS% test\core_test.cpp src\render.cpp /Fe:build\core_test.exe /link user32.lib gdi32.lib || goto :fail
 cl %FLAGS% test\fake_game.cpp /Fe:build\fake_game.exe || goto :fail
+cl %FLAGS% /LD observer\observer.cpp /Fe:build\gaucho-observador.dll /link /DEF:observer\observer.def || goto :fail
+cl %FLAGS% observer\spy_test.cpp /Fe:build\spy_test.exe || goto :fail
 popd
 exit /b 0
 :fail

@@ -1,5 +1,83 @@
 # Integración con ETS2
 
-**Estado:** pendiente.
+**Estado:** paso 1 (observar) completo el 2026-12-29. Sigue el paso 2 (crear uno sin Convoy).
 
-**Alcance:** qué permite la telemetría, qué no, y qué mecanismos adicionales hacen falta.
+## Qué permite el SDK oficial
+
+Leer el estado del camión propio y enviar controles. No permite crear ni mover otros vehículos.
+Alcanza para la etapa actual (caja de alambre), no para mostrar un camión real.
+
+## Opciones para mostrar un camión real
+
+| Opción | A favor | En contra |
+|---|---|---|
+| **A. Vehículo remoto del motor** (el de Convoy) | Modelo, luces, ruedas y sonido del juego; pensado para esto | Hay que entender cómo se crea sin sesión de Convoy; atado a cada versión |
+| **B. Tomar un vehículo del tráfico** y moverlo | El objeto ya existe en el mundo | La IA lo controla y lo borra; no es el camión del jugador; atado a cada versión |
+| **C. Dibujar un modelo propio** sobre Direct3D 11 | Menos dependiente de la versión | Sin choques; luces y sombras distintas; hace falta un modelo propio |
+
+**Elección:** A. Si no es viable, B para tener presencia física o C para tener imagen.
+
+## Evidencia para la opción A
+
+Ejecutable estudiado: ETS2 1.53.3.14, SHA-256
+`b1ca0d35916399e0ae04e10f1b558b7e87ef0a47c45f1291a6305e9df69343c4`.
+Análisis estático propio, sin consultar los hooks ni las direcciones de HeavyMP.
+
+- El ejecutable nombra las clases `remote_vehicle_base_u`, `remote_vehicle_u`,
+  `remote_trailer_u`, `remote_vehicle_ctrl_t` y `remote_base_physics_t`.
+- Conserva nombres de funciones en textos de diagnóstico (`load_model`, `finalize_vehicle`,
+  `get_vehicle_unit`), con una referencia cada uno desde el código. Sirven para ubicarlas.
+- La configuración sincronizada del camión viaja como lista de accesorios
+  (`accessory_sync_context_t`).
+
+Esto muestra que el motor tiene la función. **No** muestra que se pueda usar fuera de Convoy.
+
+Direcciones relativas a la base, 1.53.3.14:
+
+| Qué | Dirección |
+|---|---|
+| Tabla de funciones de `remote_vehicle_u` (objeto de 0x2b0 bytes) | `0x1ce44e0` |
+| Tabla de funciones de `remote_trailer_u` (0x288 bytes) | `0x1ce4680` |
+| Agrega el camión remoto de un controlador | `0x5bb580` |
+| Agrega el acoplado remoto de un controlador | `0x5bb990` |
+| Puntero al administrador; listas en +0x30 (camiones) y +0x50 (acoplados) | `0x2f57c48` |
+
+En el objeto, +0x20 apunta a su controlador.
+
+### Observado en una sesión real de Convoy (4 minutos, camión con acoplado)
+
+- **Creación:** al recibir a un jugador, el motor arma un *controlador* por vehículo (tabla
+  `0x1cea3a0` camión, `0x1ce9198` acoplado) y con él llama a `0x5bb580` y `0x5bb990`. El modelo
+  termina de cargar unos segundos después, en segundo plano.
+- **Movimiento:** el controlador guarda lo recibido por la red y el vehículo lo suaviza solo.
+- **Borrado:** se llama a la entrada 25 del camión y a la 23 del acoplado; las listas quedan en 0.
+
+| Objeto | Desplazamiento | Contenido |
+|---|---|---|
+| Vehículo | +0x28 | Ubicación actual |
+| Controlador | +0x198, +0x1b8 | Últimas ubicaciones recibidas |
+| Controlador | +0x1f0, +0x1fc | Velocidad lineal en m/s (x, y, z) |
+| Controlador | +0x258 | Banderas; probablemente luces (sin confirmar) |
+
+**Ubicación** (32 bytes): `float x, y, z`; `int16 sector_x, sector_z`; `float qw, qx, qy, qz`.
+Mundo = local + sector × 512, en x y z. Contrastado con la posición del SDK y con la velocidad
+derivada (correlación 0,99 a 1,00).
+
+## Plan
+
+1. **Observar** (`gaucho-client/observer`, hecho): verifica la versión exacta del
+   ejecutable y registra cuándo se crea, se mueve y se borra un vehículo remoto en una sesión
+   privada de Convoy entre dos PCs. Cambia entradas de las tablas de funciones para anotar las
+   llamadas y las restaura al salir; no modifica datos ni resultados.
+2. **Crear** uno quieto cerca del jugador, sin red.
+3. **Mover** ese vehículo con las posiciones de `gaucho-server`.
+4. Sumar acoplado, ruedas, luces y accesorios.
+
+Con una versión desconocida el plugin no toca nada y sigue con la caja de alambre.
+
+## Riesgos
+
+- Cada actualización de ETS2 puede cambiar direcciones y estructuras.
+- Un error dentro del motor cierra el juego: probar con perfiles descartables.
+- No se consiguió el texto del EULA de SCS (la página de Steam falló). **Leerlo antes de publicar
+  nada** que intervenga el motor.
