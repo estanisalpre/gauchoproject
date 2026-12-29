@@ -16,7 +16,12 @@ Obtener la IP local con `ipconfig` (por ejemplo `192.168.0.10`).
 1. Instalar el plugin (ver `gaucho-client/README.md`) con `server=127.0.0.1`.
 2. Entrar al juego y cargar el camión en un lugar abierto.
 3. `node gaucho-server\tools\bot.ts 127.0.0.1`: el bot gira a 30 m del camión.
-4. Ajustar `fov` hasta que la caja se mueva pegada al terreno al girar la vista.
+4. Calibrar: reiniciar el bot con `--quieto` y ajustar `fov` con Ctrl+Alt+RePág / AvPág hasta
+   que la caja quede sobre el mismo punto del fondo con la vista al frente y girada.
+   En la primera prueba (ETS2 1.53, 1920x1057) dio 80.8.
+
+Al girar la vista la caja se atrasa un instante y se acomoda al frenar: es el overlay, que no
+está sincronizado con el juego.
 
 ## 3. Las dos PCs
 

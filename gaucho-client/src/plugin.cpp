@@ -31,7 +31,7 @@ double nowMs() {
 }
 
 // ---------- Configuración y log: %LOCALAPPDATA%\Gaucho (o GAUCHO_HOME) ----------
-struct Config { std::string server, port, name; bool overlay = true; double fov = 75; };
+struct Config { std::string server, port, name; bool overlay = true; double fov = 75; std::string path; };
 Config config;
 FILE* logFile = nullptr;
 std::mutex logMutex;
@@ -70,7 +70,7 @@ void loadConfig() {
         return std::string(value);
     };
     config = {get("server", "127.0.0.1"), get("port", "4700"), get("name", "Camionero"), get("overlay", "1") != "0",
-              std::clamp(atof(get("fov", "75").c_str()), 20.0, 150.0)};
+              std::clamp(atof(get("fov", "75").c_str()), 20.0, 150.0), ini};
     logLine("Servidor %s:%s, nombre '%s', overlay %d, fov %.0f", config.server.c_str(), config.port.c_str(),
             config.name.c_str(), config.overlay, config.fov);
 }
@@ -262,6 +262,22 @@ HWND findGameWindow() {
     return search.best;
 }
 
+/// Ctrl+Alt+RePág/AvPág ajusta el campo de visión en vivo; se guarda al soltar.
+void adjustFov() {
+    static bool changed = false;
+    const auto down = [](int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; };
+    const int step = down(VK_CONTROL) && down(VK_MENU) ? int(down(VK_PRIOR)) - int(down(VK_NEXT)) : 0;
+    if (step) {
+        config.fov = std::clamp(config.fov + step * 0.2, 20.0, 150.0);
+        changed = true;
+    } else if (changed) {
+        changed = false;
+        char value[16]; snprintf(value, sizeof value, "%.1f", config.fov);
+        const bool saved = WritePrivateProfileStringA("gaucho", "fov", value, config.path.c_str()) != 0;
+        logLine("fov %s%s", value, saved ? "" : " (no se pudo guardar)");
+    }
+}
+
 Scene snapshotScene() {
     Scene scene;
     scene.connected = connected;
@@ -314,6 +330,7 @@ void overlayLoop() {
             bitmap = next;
         }
         SetWindowPos(window, HWND_TOPMOST, origin.x, origin.y, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        adjustFov();
         draw(memory, width, height, snapshotScene());
         BitBlt(screen, 0, 0, width, height, memory, 0, 0, SRCCOPY);
         ReleaseDC(window, screen);

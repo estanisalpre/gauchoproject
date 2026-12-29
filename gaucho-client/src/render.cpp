@@ -92,6 +92,8 @@ void draw(HDC dc, int width, int height, const Scene& scene) {
 
     text(dc, width - 24, 16, scene.connected ? RGB(120, 230, 120) : RGB(255, 110, 90),
          scene.connected ? L"Gaucho: conectado" : L"Gaucho: buscando servidor", TA_RIGHT);
+    wchar_t fov[32]; swprintf(fov, std::size(fov), L"fov %.1f", scene.horizontalFov);
+    text(dc, width - 24, 38, RGB(200, 200, 200), fov, TA_RIGHT);
     if (scene.hasPosition) {
         const Painter painter{dc, width, height, scene, scene.camera.orientation.inverse()};
         for (const auto& p : scene.remotes) {

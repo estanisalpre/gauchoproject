@@ -19,6 +19,7 @@ Pruebas desde WSL: `test/e2e.sh`.
 2. Abrir el juego en **ventana sin bordes**; en pantalla completa exclusiva no se ve el overlay.
 3. El primer arranque crea `%LOCALAPPDATA%\Gaucho\gaucho.ini`. Poner ahí `server` y `name`, y
    reiniciar el juego.
-4. Si la caja no coincide con la posición real, ajustar `fov`.
+4. Si la caja no coincide con la posición real, ajustar `fov` con Ctrl+Alt+RePág / AvPág
+   (se guarda solo). Ayuda: `node gaucho-server/tools/bot.ts 127.0.0.1 --quieto`.
 
 Diagnóstico: `%LOCALAPPDATA%\Gaucho\gaucho.log`. Para desinstalar, borrar la DLL.

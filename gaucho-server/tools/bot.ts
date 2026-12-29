@@ -1,14 +1,17 @@
 // Jugador simulado: circula alrededor de un punto del mapa.
 // Uso: node tools/bot.ts [host] [nombre] [x y z]
 // Sin coordenadas, sigue al primer jugador real que vea.
+// Con --quieto se cruza 30 m delante de ese jugador y no se mueve (para calibrar el fov).
 import { createSocket } from 'node:dgram';
 import { randomBytes } from 'node:crypto';
 import * as proto from '../src/protocol.ts';
 
-const [host = '127.0.0.1', name = 'Bot Gaucho', x, y, z] = process.argv.slice(2);
+const still = process.argv.includes('--quieto');
+const [host = '127.0.0.1', name = 'Bot Gaucho', x, y, z] = process.argv.slice(2).filter(a => a !== '--quieto');
 const port = Number(process.env.GAUCHO_UDP_PORT ?? 4700);
 let center = x === undefined ? null : { x: Number(x), y: Number(y ?? 0), z: Number(z ?? 0) };
-const RADIUS = 30, SPEED = 8;
+const RADIUS = 30, SPEED = still ? 0 : 8;
+let startAngle = 0;
 
 const udp = createSocket('udp4');
 let nonce = randomBytes(8).readBigUInt64LE();
@@ -23,9 +26,10 @@ udp.on('message', data => {
     lastServer = performance.now();
     const target = m.players.find(p => !p.name.startsWith('Bot'));
     if (!center && target) {
-      const { x, y, z } = target.vehicle.truck;
+      const { x, y, z, heading } = target.vehicle.truck;
       center = { x, y, z };
-      console.log(`Circulando alrededor de ${target.name}`);
+      startAngle = heading * 2 * Math.PI + Math.PI / 2;  // justo delante
+      console.log(still ? `Quieto delante de ${target.name}` : `Circulando alrededor de ${target.name}`);
     }
   }
 });
@@ -37,7 +41,7 @@ setInterval(() => {
 setInterval(() => { if (session === null) udp.send(proto.encodeHello(nonce, name), port, host); }, 1000);
 setInterval(() => {
   if (session === null) return;
-  const now = performance.now(), a = (now / 1000) * SPEED / RADIUS, c = center ?? { x: 0, y: 0, z: 0 };
+  const now = performance.now(), a = startAngle + (now / 1000) * SPEED / RADIUS, c = center ?? { x: 0, y: 0, z: 0 };
   // Antihorario visto desde arriba (x este, z sur); heading 0 = norte, 0.25 = oeste.
   const at = (angle: number): proto.Pose => ({
     x: c.x + Math.cos(angle) * RADIUS, y: c.y, z: c.z - Math.sin(angle) * RADIUS,
