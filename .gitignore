@@ -14,3 +14,6 @@ obj/
 
 # Contenido pesado del juego / mods
 *.scs
+
+# Registros de pruebas: traen datos de las PCs
+/logs/
