@@ -23,6 +23,8 @@ while (-not $Name) { $Name = (Read-Host 'Nombre del jugador (distinto al de la o
 $plugins = "$Game\bin\win_x64\plugins"
 New-Item -ItemType Directory -Force $plugins, $ConfigHome | Out-Null
 Copy-Item "$here\gaucho.dll" $plugins -Force
+# Experimentos anteriores que chocan con esta version
+Remove-Item "$plugins\gaucho-aparicion.dll", "$plugins\gaucho-observador.dll" -ErrorAction SilentlyContinue
 $ini = "$ConfigHome\gaucho.ini"
 if (Test-Path $ini) { Copy-Item $ini "$ini.anterior" -Force }
 # UTF-8 sin BOM: el plugin envia el nombre tal cual y el protocolo usa UTF-8

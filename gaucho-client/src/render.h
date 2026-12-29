@@ -8,7 +8,7 @@
 #include "spatial.h"
 
 namespace gaucho {
-struct RemoteView { uint32_t id; std::string name; Vehicle vehicle; };
+struct RemoteView { uint32_t id; std::string name; Vehicle vehicle; bool solid = false; };  // solid: ya se ve su camión real
 struct Scene {
     bool connected = false;
     bool hasPosition = false;

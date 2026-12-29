@@ -69,7 +69,7 @@ derivada (correlación 0,99 a 1,00).
    ejecutable y registra cuándo se crea, se mueve y se borra un vehículo remoto en una sesión
    privada de Convoy entre dos PCs. Cambia entradas de las tablas de funciones para anotar las
    llamadas y las restaura al salir; no modifica datos ni resultados.
-2. **Crear** uno quieto cerca del jugador, sin red (`gaucho-client/spawner`). **Funciona** (29/12/2026): aparece, queda fijo y apoyado en el piso.
+2. **Crear** uno quieto cerca del jugador, sin red (`gaucho-client/src/trucks.cpp`). **Funciona** (29/12/2026): aparece, queda fijo y apoyado en el piso.
    Por análisis estático: la creación sólo avisa si falta la sesión, y la carga del modelo corre en
    el bucle normal del juego. Hicieron falta dos cosas más:
    - Sesión +0x40 (chat de voz) es nulo sin Convoy y el cartel del nombre lo consulta: se pone un

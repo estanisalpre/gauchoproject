@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include "../src/interpolation.h"
 #include "../src/render.h"
+#include "../src/trucks.h"
 using namespace gaucho;
 
 #define CHECK(x) do { if (!(x)) { printf("FALLA %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
@@ -25,6 +26,16 @@ int main(int argc, char** argv) {
     p = project({10, 0, -10}, 1280, 720, 90);
     CHECK(p && near_(p->x, 1280));
     CHECK(!project({0, 0, 5}, 1280, 720, 90));
+
+    // La ubicación del motor debe dar el mismo punto y la misma rotación que la pose.
+    const Pose pose{-10737.5, 36, 250.25, 0.3f, 0.04f, -0.02f};
+    const Placement e = toPlacement(pose);
+    CHECK(e.sectorX == -21 && e.sectorZ == 0 && near_(e.x + e.sectorX * 512.0, pose.x) && near_(e.z, 250.25));
+    const Mat3 m = rotation(pose);
+    const double w_ = e.qw, x_ = e.qx, y_ = e.qy, z_ = e.qz;
+    CHECK(near_(1 - 2 * (y_ * y_ + z_ * z_), m.m[0][0]) && near_(2 * (x_ * y_ - w_ * z_), m.m[0][1]) && near_(2 * (x_ * z_ + w_ * y_), m.m[0][2]));
+    CHECK(near_(2 * (x_ * y_ + w_ * z_), m.m[1][0]) && near_(1 - 2 * (x_ * x_ + z_ * z_), m.m[1][1]) && near_(2 * (y_ * z_ - w_ * x_), m.m[1][2]));
+    CHECK(near_(2 * (x_ * z_ - w_ * y_), m.m[2][0]) && near_(2 * (y_ * z_ + w_ * x_), m.m[2][1]) && near_(1 - 2 * (x_ * x_ + y_ * y_), m.m[2][2]));
 
     Track t;  // relojes desfasados 100000 ms
     t.add(sample(1, 1000, 0, 0.99f), 101000);

@@ -1,5 +1,5 @@
-// Plugin de Gaucho para ETS2. Usa sólo el SDK de telemetría de SCS:
-//  - hilo del juego: lee la telemetría y la copia a `local`
+// Plugin de Gaucho para ETS2:
+//  - hilo del juego: lee la telemetría (SDK de SCS), la copia a `local` y mueve los camiones reales
 //  - hilo de red: envía el estado y recibe a los demás
 //  - hilo del overlay: dibuja en una ventana propia encima del juego
 #include <winsock2.h>
@@ -21,6 +21,7 @@
 
 #include "interpolation.h"
 #include "render.h"
+#include "trucks.h"
 
 using namespace gaucho;
 
@@ -31,7 +32,7 @@ double nowMs() {
 }
 
 // ---------- Configuración y log: %LOCALAPPDATA%\Gaucho (o GAUCHO_HOME) ----------
-struct Config { std::string server, port, name; bool overlay = true; double fov = 75; std::string path; };
+struct Config { std::string server, port, name; bool overlay = true; double fov = 75; std::string path; bool trucks = true; };
 Config config;
 FILE* logFile = nullptr;
 std::mutex logMutex;
@@ -61,7 +62,8 @@ void loadConfig() {
         if (FILE* f = nullptr; fopen_s(&f, ini.c_str(), "w") == 0) {
             fputs("[gaucho]\n; IP de la PC donde corre el servidor\nserver=127.0.0.1\nport=4700\nname=Camionero\n"
                   "; overlay=0 desactiva el dibujo sobre el juego\noverlay=1\n"
-                  "; campo de vision horizontal en grados: ajustar hasta que la caja coincida\nfov=75\n", f);
+                  "; campo de vision horizontal en grados: ajustar hasta que la caja coincida\nfov=75\n"
+                  "; camiones=0 vuelve a las cajas de lineas\ncamiones=1\n", f);
             fclose(f);
         }
     }
@@ -70,13 +72,13 @@ void loadConfig() {
         return std::string(value);
     };
     config = {get("server", "127.0.0.1"), get("port", "4700"), get("name", "Camionero"), get("overlay", "1") != "0",
-              std::clamp(atof(get("fov", "75").c_str()), 20.0, 150.0), ini};
+              std::clamp(atof(get("fov", "75").c_str()), 20.0, 150.0), ini, get("camiones", "1") != "0"};
     logLine("Servidor %s:%s, nombre '%s', overlay %d, fov %.0f", config.server.c_str(), config.port.c_str(),
             config.name.c_str(), config.overlay, config.fov);
 }
 
 // ---------- Estado compartido ----------
-struct Remote { std::string name; Track track; double lastSeen = 0; };
+struct Remote { std::string name; Track track; double lastSeen = 0; bool solid = false; };
 std::mutex stateMutex;  // protege local, camera y remotes
 Vehicle local{};
 Camera camera;
@@ -113,7 +115,25 @@ void publish() {
     camera.orientation = cabinRotation * toRotation(telemetry.headOffset.orientation);
 }
 
-SCSAPI_VOID onFrameEnd(const scs_event_t, const void* const, const scs_context_t) { publish(); }
+/// Lleva los camiones reales a la posición suavizada de cada jugador.
+void moveTrucks() {
+    if (!config.trucks) return;
+    std::vector<RemoteTruck> wanted;
+    {
+        const double now = nowMs();
+        std::lock_guard lock(stateMutex);
+        for (const auto& [id, r] : remotes)
+            if (const Vehicle v = r.track.at(now); v.flags & HAS_POSITION) wanted.push_back({id, v.truck, v.speed});
+    }
+    const auto visible = updateTrucks(telemetry.hasTruck && !telemetry.paused, toPose(telemetry.truck), wanted);
+    std::lock_guard lock(stateMutex);
+    for (auto& [id, r] : remotes) r.solid = visible.count(id) != 0;
+}
+
+SCSAPI_VOID onFrameEnd(const scs_event_t, const void* const, const scs_context_t) {
+    publish();
+    try { moveTrucks(); } catch (const std::exception& e) { logLine("Camiones: %s", e.what()); config.trucks = false; }
+}
 SCSAPI_VOID onPause(const scs_event_t event, const void* const, const scs_context_t) {
     telemetry.paused = event == SCS_TELEMETRY_EVENT_paused;
     publish();
@@ -287,7 +307,7 @@ Scene snapshotScene() {
     scene.hasPosition = local.flags & HAS_POSITION;
     scene.self = local.truck;
     scene.camera = camera;
-    for (const auto& [id, r] : remotes) scene.remotes.push_back({id, r.name, r.track.at(now)});
+    for (const auto& [id, r] : remotes) scene.remotes.push_back({id, r.name, r.track.at(now), r.solid});
     return scene;
 }
 
@@ -365,6 +385,7 @@ SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version, const scs_telemetry_in
         return SCS_RESULT_generic_error;
 
     loadConfig();
+    if (config.trucks) logLine(initTrucks(logLine) ? "Camiones reales: activos" : "Camiones reales: version de ETS2 desconocida, quedan las cajas");
     const auto channel = [&](const char* name, scs_value_type_t type, scs_telemetry_channel_callback_t f, void* context) {
         if (p->register_for_channel(name, SCS_U32_NIL, type, SCS_TELEMETRY_CHANNEL_FLAG_none, f, context) != SCS_RESULT_ok)
             logLine("Canal no disponible: %s", name);
@@ -387,6 +408,7 @@ SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version, const scs_telemetry_in
 
 SCSAPI_VOID scs_telemetry_shutdown(void) {
     if (!running.exchange(false)) return;
+    if (config.trucks) shutdownTrucks();
     if (networkThread.joinable()) networkThread.join();
     if (overlayThread.joinable()) overlayThread.join();
     WSACleanup();

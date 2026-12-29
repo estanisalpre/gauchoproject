@@ -104,7 +104,7 @@ void draw(HDC dc, int width, int height, const Scene& scene) {
             HPEN pen = CreatePen(PS_SOLID, distance < 60 ? 3 : 2, colorOf(p.id));
             HGDIOBJ oldPen = SelectObject(dc, pen);
             // Medidas aproximadas: el SDK no entrega las del vehículo remoto.
-            painter.box(v.truck, 2.5, 0.3, 3.8, -1.5, 4.5);
+            if (!p.solid) painter.box(v.truck, 2.5, 0.3, 3.8, -1.5, 4.5);
             if (v.flags & HAS_TRAILER) painter.box(v.trailer, 2.5, 0.9, 4.0, -1.5, 12.0);
             SelectObject(dc, oldPen);
             DeleteObject(pen);

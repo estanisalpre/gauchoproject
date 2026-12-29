@@ -1,0 +1,26 @@
+// Camiones reales del motor de ETS2 para los jugadores remotos, sin sesión de Convoy.
+// Sólo funciona con ETS2 1.53.3.14; con otra versión no hace nada y queda la caja del overlay.
+// Cómo se averiguó: gaucho-research/05-ets2-integration.md
+#pragma once
+#include <cstdint>
+#include <set>
+#include <vector>
+#include "spatial.h"
+
+namespace gaucho {
+/// Ubicación del motor: el mundo se divide en sectores de 512 m.
+struct Placement { float x, y, z; int16_t sectorX, sectorZ; float qw, qx, qy, qz; };
+static_assert(sizeof(Placement) == 32);
+Placement toPlacement(const Pose& pose);
+
+struct RemoteTruck { uint32_t id; Pose pose; float speed; };
+using Logger = void (*)(const char* format, ...);
+
+/// Devuelve si este ejecutable es el conocido.
+bool initTrucks(Logger logger);
+/// Llamar en cada cuadro desde el hilo del juego. `driving` en falso retira todos los camiones.
+/// Devuelve los jugadores cuyo camión ya se ve.
+std::set<uint32_t> updateTrucks(bool driving, const Pose& self, const std::vector<RemoteTruck>& remotes);
+/// Retira todo antes de descargar la DLL: el motor no debe quedar apuntando a memoria nuestra.
+void shutdownTrucks();
+}  // namespace gaucho
