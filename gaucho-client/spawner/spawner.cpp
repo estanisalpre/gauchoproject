@@ -2,6 +2,14 @@
 // Ctrl+Alt+Inicio lo crea 25 m adelante; Ctrl+Alt+Fin lo borra.
 // Registro: %LOCALAPPDATA%\\Gaucho\\aparicion.log. Detalles: gaucho-research/05-ets2-integration.md
 #include <windows.h>
+
+
+
+
+
+
+
+
 #include <cmath>
 #include <cstdarg>
 #include <cstdint>
@@ -16,14 +24,16 @@
 namespace {
 // ETS2 1.53.3.14 (Steam, win_x64). Direcciones relativas a la base del ejecutable.
 constexpr DWORD kTimestamp = 0x67633623, kImageSize = 0x31f3000;
+constexpr uint32_t kSession = 0x2f57bc8;  // siempre existe; sin Convoy sus partes están en nulo
 constexpr uint32_t kManager = 0x2f57c48, kMainLoop = 0x93de5, kByteArrayTable = 0x1c152b8;
-constexpr uint32_t kNewController = 0x953d60, kCopyBytes = 0x160230, kSetFlag = 0x8fd900;
+constexpr uint32_t kNewController = 0x953d60, kCopyBytes = 0x160230, kSetFlag = 0x8fd900, kResetMotion = 0x7d7e70;
 constexpr uint32_t kControllerTable = 0x1cea3a0, kVehicleTable = 0x1ce44e0;
 // Primeros bytes de cada función: si no coinciden, no es el ejecutable estudiado.
 struct Check { uint32_t rva; uint8_t bytes[8]; };
 constexpr Check kChecks[] = {{kNewController, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83}},
                              {kCopyBytes, {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C}},
-                             {kSetFlag, {0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x48, 0x83}}};
+                             {kSetFlag, {0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x48, 0x83}},
+                             {kResetMotion, {0xC6, 0x01, 0x00, 0x33, 0xC0, 0x48, 0x89, 0x41}}};
 
 struct Placement { float x, y, z; int16_t sectorX, sectorZ; float qw, qx, qy, qz; };
 static_assert(sizeof(Placement) == 32);
@@ -35,8 +45,14 @@ FILE* file = nullptr;
 scs_value_dplacement_t truck{};
 bool hasTruck = false, paused = true, keyWasDown = false, failed = false;
 uint64_t controller = 0;
-ULONGLONG spawnedAt = 0, lastUpdate = 0, solidAt = 0;
+ULONGLONG spawnedAt = 0, lastUpdate = 0;
 alignas(16) uint8_t emptySession[0x5000];  // reemplaza a la sesión de Convoy: todo en cero
+
+// El motor le pregunta a la sesión (+0x40) si cada jugador habla o está silenciado. Sin Convoy ese
+// objeto no existe, así que ponemos uno que a todo responde que no.
+uint64_t answerNo() { return 0; }
+uint64_t voiceTable[64];
+uint64_t voice[8]{};
 
 void logLine(const char* format, ...) {
     if (!file) return;
@@ -85,6 +101,19 @@ Placement ahead(double meters) {
     return {float(x - sx * 512), float(truck.position.y), float(z - sz * 512), int16_t(sx), int16_t(sz),
             float(std::cos(angle / 2)), 0, float(std::sin(angle / 2)), 0};
 }
+void placeVoice() {
+    const uint64_t session = at<uint64_t>(base, kSession);
+    for (uint64_t& entry : voiceTable) entry = uint64_t(&answerNo);
+    voice[0] = uint64_t(voiceTable);
+    uint64_t& slot = at<uint64_t>(session, 0x40);
+    logLine("sesion %llx: +10=%llx +18=%llx +40=%llx +268=%llx", session, at<uint64_t>(session, 0x10), at<uint64_t>(session, 0x18), slot, at<uint64_t>(session, 0x268));
+    if (at<uint64_t>(session, 0x10)) { logLine("Hay un Convoy abierto: no se hace nada"); failed = true; return; }
+    if (!slot) slot = uint64_t(voice);
+}
+void removeVoice() {
+    uint64_t& slot = at<uint64_t>(at<uint64_t>(base, kSession), 0x40);
+    if (slot == uint64_t(voice)) slot = 0;
+}
 uint64_t vehicle() { return controller ? at<uint64_t>(controller, 0x218) : 0; }
 
 void create() {
@@ -99,6 +128,9 @@ void create() {
     const Placement where = ahead(25);
     at<Placement>(controller, 0x198) = at<Placement>(controller, 0x1b8) = where;
     memset(&at<uint8_t>(controller, 0x18), 1, 3);
+    // Hora de red de cada ubicación. En 0 el motor usa la ubicación tal cual; el valor inicial
+    // (el máximo posible) desborda la cuenta y el motor cree que se perdió la conexión.
+    at<int64_t>(controller, 0xe8) = at<int64_t>(controller, 0xf0) = 0;
     at<uint8_t>(controller, 0x1d8) = 2;  // hay una ubicación recibida
     logLine("ubicacion %.2f %.2f %.2f sector %d %d", where.x, where.y, where.z, where.sectorX, where.sectorZ);
 }
@@ -118,20 +150,28 @@ void show() {
     for (int flag : {1, 4}) call<void>(base + kSetFlag, vehicle(), uint8_t(flag), uint8_t(1));
 }
 void update() { call<void>(method(vehicle(), 21), vehicle()); }
-void makeSolid() { call<void>(base + kSetFlag, vehicle(), uint8_t(2), uint8_t(1)); }
+/// Mantiene la ubicación también en la copia que el motor usa cuando no puede interpolar.
+void hold() {
+    const uint64_t motion = vehicle() + 0x88;
+    if (at<uint8_t>(motion, 0) == 6) call<void>(base + kResetMotion, motion);
+    at<Placement>(motion, 0x64) = at<Placement>(controller, 0x1b8);
+}
 void removeVehicle() {
     call<void>(method(controller, 5), controller, uint16_t(1));
     controller = 0;
+    removeVoice();
 }
 
 void reportState() {
-    static uint32_t last[3]{};
-    const uint32_t now[3] = {at<uint8_t>(vehicle(), 0x210), at<uint32_t>(vehicle(), 0x214), at<uint32_t>(controller, 0x140)};
+    static uint32_t last[6]{};
+    const uint64_t body = at<uint64_t>(vehicle(), 0x10);
+    const uint32_t now[6] = {at<uint8_t>(vehicle(), 0x210), at<uint32_t>(vehicle(), 0x214), at<uint32_t>(controller, 0x140),
+                             at<uint8_t>(vehicle(), 0x88), body ? at<uint8_t>(body, 0xa1) : 255u, body ? at<uint8_t>(body, 0x1d9) : 255u};
     if (!memcmp(last, now, sizeof now)) return;
     memcpy(last, now, sizeof now);
     const auto& p = at<Placement>(vehicle(), 0x28);
-    logLine("estado %.1f s: banderas %02x, carga %x, piezas %x, activos %llu, en %.1f %.1f %.1f (%d %d)",
-            (GetTickCount64() - spawnedAt) / 1000.0, now[0], now[1], now[2], at<uint64_t>(at<uint64_t>(base, kManager), 0x78),
+    logLine("estado %.1f s: banderas %02x, carga %x, piezas %x, movimiento %u, cuerpo %u, superpuesto %u, activos %llu, en %.1f %.1f %.1f (%d %d)",
+            (GetTickCount64() - spawnedAt) / 1000.0, now[0], now[1], now[2], now[3], now[4], now[5], at<uint64_t>(at<uint64_t>(base, kManager), 0x78),
             p.x, p.y, p.z, p.sectorX, p.sectorZ);
 }
 
@@ -146,24 +186,20 @@ void frame() {
         if (!hasTruck || paused) { logLine("Pedido ignorado: hace falta estar manejando"); return; }
         if (!onMainThread()) { logLine("Pedido ignorado: no es el hilo principal"); return; }
         logLine("--- crear");
-        spawnedAt = lastUpdate = now; solidAt = 0;
-        attempt("controlador", create) && !failed && attempt("vehiculo", addVehicle) && !failed &&
-            attempt("piezas", addParts) && attempt("mostrar", show) && attempt("actualizar", update);
+        spawnedAt = lastUpdate = now;
+        attempt("voz", placeVoice) && !failed && attempt("controlador", create) && !failed && attempt("vehiculo", addVehicle) && !failed &&
+            attempt("piezas", addParts) && attempt("mostrar", show) && attempt("sostener", hold) && attempt("actualizar", update);
     } else if (pressed && removeKey && controller) {
         logLine("--- borrar");
         if (attempt("borrar", removeVehicle)) logLine("borrado");
         return;
     }
     if (failed || !controller) return;
-    if (!vehicle()) { logLine("El juego borro el vehiculo"); controller = 0; return; }
+    if (!vehicle()) { logLine("El juego borro el vehiculo"); controller = 0; attempt("voz", removeVoice); return; }
+    if (!attempt("sostener", hold)) return;
     if (now - lastUpdate >= 500) {
         lastUpdate = now;
         attempt("actualizar", update);
-        // 0x80: modelo listo. La parte física se activa un poco después.
-        if (!failed && (at<uint8_t>(vehicle(), 0x210) & 0x80)) {
-            if (!solidAt) solidAt = now + 3000;
-            else if (now > solidAt && !(at<uint8_t>(vehicle(), 0x210) & 2)) attempt("fisica", makeSolid);
-        }
     }
     if (!failed) attempt("estado", reportState);
 }
@@ -205,6 +241,7 @@ SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version, const scs_telemetry_in
     return SCS_RESULT_ok;
 }
 SCSAPI_VOID scs_telemetry_shutdown(void) {
+    if (base && voice[0]) attempt("voz", removeVoice);
     logLine("Plugin descargado");
     if (file) { fclose(file); file = nullptr; }
 }

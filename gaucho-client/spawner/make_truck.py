@@ -10,7 +10,9 @@ addons = ["badge/r370"] + ["accessory/" + a for a in (
     "doorhndl/stock_blk", "doorstep/shape1", "f_badge/stock", "f_bumper/mid_nofog", "f_fender/stock_blk",
     "f_inlay_cab/stock", "f_inlay_chs/stock", "f_intake_cab/spacegray", "f_intake_chs/spacegray",
     "f_intk_b_cab/lightgray", "f_intk_b_chs/lightgray", "f_light_chs/shape2_blk", "f_light_mid/intake",
-    "f_light_top/nrm_covered", "f_logo/stock", "f_mirror/stock", "f_wnd_frame/stock")]
+    "f_light_top/nrm_covered", "f_logo/stock", "f_mirror/stock", "f_wnd_frame/stock",
+    "mirror/stock", "r_bumper/stock_blk", "r_chs_cover/stock_4x2", "r_fender/4x2_blk", "r_mudflap/shape1",
+    "s_mirror/stock", "s_panel/stock", "sideskirt/long_cover", "steering_w/standard", "trlr_cables/stock")]
 units = [("vehicle_accessory", T + p, "") for p in plain]
 units += [("vehicle_paint_job_accessory", T + "paint_job/color0", "")]
 units += [("vehicle_wheel_accessory", "/def/vehicle/" + w, " offset: 0\n") for w in wheels]
