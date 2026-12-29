@@ -17,6 +17,7 @@ cl %FLAGS% test\core_test.cpp src\render.cpp /Fe:build\core_test.exe /link user3
 cl %FLAGS% test\fake_game.cpp /Fe:build\fake_game.exe || goto :fail
 cl %FLAGS% /LD observer\observer.cpp /Fe:build\gaucho-observador.dll /link /DEF:observer\observer.def || goto :fail
 cl %FLAGS% observer\spy_test.cpp /Fe:build\spy_test.exe || goto :fail
+cl %FLAGS% /LD spawner\spawner.cpp /Fe:build\gaucho-aparicion.dll /link /DEF:spawner\spawner.def user32.lib || goto :fail
 popd
 exit /b 0
 :fail

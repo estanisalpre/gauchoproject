@@ -69,7 +69,9 @@ derivada (correlación 0,99 a 1,00).
    ejecutable y registra cuándo se crea, se mueve y se borra un vehículo remoto en una sesión
    privada de Convoy entre dos PCs. Cambia entradas de las tablas de funciones para anotar las
    llamadas y las restaura al salir; no modifica datos ni resultados.
-2. **Crear** uno quieto cerca del jugador, sin red.
+2. **Crear** uno quieto cerca del jugador, sin red (`gaucho-client/spawner`, sin probar en el juego).
+   Por análisis estático: la creación sólo avisa si falta la sesión, y la carga del modelo corre en
+   el bucle normal del juego. Las piezas viajan como texto SII comprimido con zlib (controlador +0x230).
 3. **Mover** ese vehículo con las posiciones de `gaucho-server`.
 4. Sumar acoplado, ruedas, luces y accesorios.
 
