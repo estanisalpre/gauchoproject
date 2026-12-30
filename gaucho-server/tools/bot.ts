@@ -2,6 +2,7 @@
 // Uso: node tools/bot.ts [host] [nombre] [x y z]
 // Sin coordenadas, sigue al primer jugador real que vea.
 // Con --quieto se cruza 30 m delante de ese jugador y no se mueve (para calibrar el fov).
+// Cada 5 s simula un bache: se hamaca y se calma, como con la suspensión (el bot no tiene física).
 // Cambia de luces cada 4 s; quieto, además mueve el volante de lado a lado.
 import { createSocket } from 'node:dgram';
 import { randomBytes } from 'node:crypto';
@@ -44,15 +45,19 @@ setInterval(() => {
   if (session === null) return;
   const now = performance.now(), a = startAngle + (now / 1000) * SPEED / RADIUS, c = center ?? { x: 0, y: 0, z: 0 };
   // Antihorario visto desde arriba (x este, z sur); heading 0 = norte, 0.25 = oeste.
-  const at = (angle: number): proto.Pose => ({
-    x: c.x + Math.cos(angle) * RADIUS, y: c.y, z: c.z - Math.sin(angle) * RADIUS,
-    heading: (angle / (2 * Math.PI)) % 1, pitch: 0, roll: 0,
+  const sway = (delay: number): number => {  // oscilación amortiguada, de 1 a 0 en unos 2 s
+    const t = ((now / 1000 - delay) % 5 + 5) % 5;
+    return Math.exp(-2 * t) * Math.sin(2 * Math.PI * 1.3 * t);
+  };
+  const at = (angle: number, bump: number): proto.Pose => ({
+    x: c.x + Math.cos(angle) * RADIUS, y: c.y + 0.06 * bump, z: c.z - Math.sin(angle) * RADIUS,
+    heading: (angle / (2 * Math.PI)) % 1, pitch: 0.006 * bump, roll: 0.01 * bump,  // hasta unos 2 y 3,5 grados
   });
   const { PARKING, LOW_BEAM, HIGH_BEAM, BRAKE, REVERSE, LEFT, RIGHT, ELECTRIC } = proto.Light;
   const shows = [0, PARKING | LOW_BEAM, PARKING | LOW_BEAM | HIGH_BEAM, BRAKE, REVERSE, LEFT, RIGHT, LEFT | RIGHT];
   udp.send(proto.encodeState(session, {
     steering: still ? Math.round(Math.sin(now / 1500) * 127) : 30, lights: ELECTRIC | shows[Math.floor(now / 4000) % shows.length]!,
-    seq: ++seq, timeMs: Math.floor(now), speed: SPEED, truck: at(a), trailer: at(a - 7 / RADIUS),
+    seq: ++seq, timeMs: Math.floor(now), speed: SPEED, truck: at(a, sway(0)), trailer: at(a - 7 / RADIUS, sway(0.4)),
     flags: center ? proto.Flag.POSITION | proto.Flag.TRAILER : 0,
   }), port, host);
 }, 50);
