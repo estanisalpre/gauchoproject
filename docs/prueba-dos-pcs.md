@@ -29,8 +29,9 @@ Para la segunda PC: `gaucho-client/pack.sh <IP del servidor>` arma `gaucho-clien
 copiar esa carpeta y abrir `instalar.bat` con ETS2 cerrado. Usar un `name` distinto en cada una.
 Ir a la misma ciudad y encontrarse.
 
-Con ETS2 1.53.3.14 cada uno ve un Scania real en lugar de la caja (el acoplado sigue siendo una
-caja). No se probaron los choques: mantener distancia.
+Con ETS2 1.53.3.14 cada uno ve un Scania real, con acoplado de lona si el otro lleva uno. Los choques
+están activos y todavía sin probar en el juego: guardar la partida y empezar despacio, primero con
+el bot (`--quieto`). Si algo falla, `choques=0` en `gaucho.ini`.
 
 ## Qué anotar
 
@@ -54,7 +55,8 @@ con los camiones quietos.
 
 Cada uno ve el Scania del otro en su lugar durante más de 7 minutos, sin errores del motor.
 
-- **Choques:** los camiones se traspasan. Pendiente.
+- **Choques:** los camiones se traspasaban porque el plugin los marcaba como fantasma (bandera 4).
+  Corregido, falta probarlo.
 - **Conexión:** la segunda PC se cayó dos veces a los ~30 s y hubo que reiniciar el juego; la tercera
   aguantó. Causa sin confirmar: el registro de esas sesiones se había sobrescrito. Desde entonces el
   plugin abre un socket nuevo al reconectar y guarda los 5 registros anteriores, y el servidor

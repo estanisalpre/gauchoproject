@@ -2,11 +2,12 @@
 
 Plugin de ETS2 (`gaucho.dll`). Lee la telemetría con el SDK oficial de SCS, la envía a
 `gaucho-server` y dibuja a los demás jugadores en una ventana transparente sobre el juego.
-No usa hooks ni modifica la memoria del juego.
 
-**Límites de esta etapa:** el otro jugador se ve como una caja de alambre con su nombre, no
-como un camión del juego. No hay colisiones, la caja se ve a través de objetos y sólo
-coincide con la cámara interior. El radar funciona con cualquier cámara.
+Con ETS2 1.53.3.14 muestra camiones y acoplados reales, creados con funciones internas del juego
+(`src/trucks.cpp`). Todos se ven como un Scania R con acoplado de lona. Con cualquier otra versión no
+toca el juego y dibuja una caja de alambre, que sólo coincide con la cámara interior.
+
+En `gaucho.ini`: `camiones=0` vuelve a las cajas; `choques=0` hace que los camiones se atraviesen.
 
 ## Compilar
 

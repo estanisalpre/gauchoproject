@@ -3,7 +3,7 @@
 // Cómo se averiguó: gaucho-research/05-ets2-integration.md
 #pragma once
 #include <cstdint>
-#include <set>
+#include <map>
 #include <vector>
 #include "protocol.h"
 #include "spatial.h"
@@ -15,14 +15,15 @@ static_assert(sizeof(Placement) == 32);
 Placement toPlacement(const Pose& pose);
 
 /// `steering`: -127..127, positivo a la izquierda. `lights`: combinación de Light.
-struct RemoteTruck { uint32_t id; Pose pose; float speed; int8_t steering; uint16_t lights; };
+struct RemoteTruck { uint32_t id; Pose pose; float speed; int8_t steering; uint16_t lights; bool towing; Pose trailer; };
+/// Qué se ve ya con el modelo real de cada jugador.
+struct Shown { bool truck = false, trailer = false; };
 using Logger = void (*)(const char* format, ...);
 
-/// Devuelve si este ejecutable es el conocido.
-bool initTrucks(Logger logger);
+/// Devuelve si este ejecutable es el conocido. Sin `collisions` los camiones se atraviesan.
+bool initTrucks(Logger logger, bool collisions);
 /// Llamar en cada cuadro desde el hilo del juego. `driving` en falso retira todos los camiones.
-/// Devuelve los jugadores cuyo camión ya se ve.
-std::set<uint32_t> updateTrucks(bool driving, const Pose& self, const std::vector<RemoteTruck>& remotes);
+std::map<uint32_t, Shown> updateTrucks(bool driving, const Pose& self, const std::vector<RemoteTruck>& remotes);
 /// Retira todo antes de descargar la DLL: el motor no debe quedar apuntando a memoria nuestra.
 void shutdownTrucks();
 }  // namespace gaucho

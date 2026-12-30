@@ -105,7 +105,7 @@ void draw(HDC dc, int width, int height, const Scene& scene) {
             HGDIOBJ oldPen = SelectObject(dc, pen);
             // Medidas aproximadas: el SDK no entrega las del vehículo remoto.
             if (!p.solid) painter.box(v.truck, 2.5, 0.3, 3.8, -1.5, 4.5);
-            if (v.flags & HAS_TRAILER) painter.box(v.trailer, 2.5, 0.9, 4.0, -1.5, 12.0);
+            if (v.flags & HAS_TRAILER && !p.solidTrailer) painter.box(v.trailer, 2.5, 0.9, 4.0, -1.5, 12.0);
             SelectObject(dc, oldPen);
             DeleteObject(pen);
             if (const auto at = project(labelPoint, width, height, scene.horizontalFov);

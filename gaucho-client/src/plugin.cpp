@@ -32,7 +32,7 @@ double nowMs() {
 }
 
 // ---------- Configuración y log: %LOCALAPPDATA%\Gaucho (o GAUCHO_HOME) ----------
-struct Config { std::string server, port, name; bool overlay = true; double fov = 75; std::string path; bool trucks = true; };
+struct Config { std::string server, port, name; bool overlay = true; double fov = 75; std::string path; bool trucks = true, collisions = true; };
 Config config;
 FILE* logFile = nullptr;
 std::mutex logMutex;
@@ -68,7 +68,8 @@ void loadConfig() {
             fputs("[gaucho]\n; IP de la PC donde corre el servidor\nserver=127.0.0.1\nport=4700\nname=Camionero\n"
                   "; overlay=0 desactiva el dibujo sobre el juego\noverlay=1\n"
                   "; campo de vision horizontal en grados: ajustar hasta que la caja coincida\nfov=75\n"
-                  "; camiones=0 vuelve a las cajas de lineas\ncamiones=1\n", f);
+                  "; camiones=0 vuelve a las cajas de lineas\ncamiones=1\n"
+                  "; choques=0 hace que los camiones de los demas se atraviesen\nchoques=1\n", f);
             fclose(f);
         }
     }
@@ -77,13 +78,13 @@ void loadConfig() {
         return std::string(value);
     };
     config = {get("server", "127.0.0.1"), get("port", "4700"), get("name", "Camionero"), get("overlay", "1") != "0",
-              std::clamp(atof(get("fov", "75").c_str()), 20.0, 150.0), ini, get("camiones", "1") != "0"};
+              std::clamp(atof(get("fov", "75").c_str()), 20.0, 150.0), ini, get("camiones", "1") != "0", get("choques", "1") != "0"};
     logLine("Servidor %s:%s, nombre '%s', overlay %d, fov %.0f", config.server.c_str(), config.port.c_str(),
             config.name.c_str(), config.overlay, config.fov);
 }
 
 // ---------- Estado compartido ----------
-struct Remote { std::string name; Track track; double lastSeen = 0; bool solid = false; };
+struct Remote { std::string name; Track track; double lastSeen = 0; bool solid = false, solidTrailer = false; };
 std::mutex stateMutex;  // protege local, camera y remotes
 Vehicle local{};
 Camera camera;
@@ -131,11 +132,16 @@ void moveTrucks() {
         const double now = nowMs();
         std::lock_guard lock(stateMutex);
         for (const auto& [id, r] : remotes)
-            if (const Vehicle v = r.track.at(now); v.flags & HAS_POSITION) wanted.push_back({id, v.truck, v.speed, v.steering, v.lights});
+            if (const Vehicle v = r.track.at(now); v.flags & HAS_POSITION) 
+                wanted.push_back({id, v.truck, v.speed, v.steering, v.lights, (v.flags & HAS_TRAILER) != 0, v.trailer});
     }
     const auto visible = updateTrucks(telemetry.hasTruck && !telemetry.paused, toPose(telemetry.truck), wanted);
     std::lock_guard lock(stateMutex);
-    for (auto& [id, r] : remotes) r.solid = visible.count(id) != 0;
+    for (auto& [id, r] : remotes) {
+        const auto shown = visible.find(id);
+        r.solid = shown != visible.end() && shown->second.truck;
+        r.solidTrailer = shown != visible.end() && shown->second.trailer;
+    }
 }
 
 SCSAPI_VOID onFrameEnd(const scs_event_t, const void* const, const scs_context_t) {
@@ -327,7 +333,7 @@ Scene snapshotScene() {
     scene.hasPosition = local.flags & HAS_POSITION;
     scene.self = local.truck;
     scene.camera = camera;
-    for (const auto& [id, r] : remotes) scene.remotes.push_back({id, r.name, r.track.at(now), r.solid});
+    for (const auto& [id, r] : remotes) scene.remotes.push_back({id, r.name, r.track.at(now), r.solid, r.solidTrailer});
     return scene;
 }
 
@@ -405,7 +411,7 @@ SCSAPI_RESULT scs_telemetry_init(const scs_u32_t version, const scs_telemetry_in
         return SCS_RESULT_generic_error;
 
     loadConfig();
-    if (config.trucks) logLine(initTrucks(logLine) ? "Camiones reales: activos" : "Camiones reales: version de ETS2 desconocida, quedan las cajas");
+    if (config.trucks) logLine(initTrucks(logLine, config.collisions) ? "Camiones reales: activos" : "Camiones reales: version de ETS2 desconocida, quedan las cajas");
     const auto channel = [&](const char* name, scs_value_type_t type, scs_telemetry_channel_callback_t f, void* context) {
         if (p->register_for_channel(name, SCS_U32_NIL, type, SCS_TELEMETRY_CHANNEL_FLAG_none, f, context) != SCS_RESULT_ok)
             logLine("Canal no disponible: %s", name);
