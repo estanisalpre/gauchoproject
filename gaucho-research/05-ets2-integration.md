@@ -63,6 +63,14 @@ En el objeto, +0x20 apunta a su controlador.
 Mundo = local + sector × 512, en x y z. Contrastado con la posición del SDK y con la velocidad
 derivada (correlación 0,99 a 1,00).
 
+### Leer el camión y el acoplado propios (análisis estático, sin probar en el juego)
+
+- `[0x2f57b38]` → `+0x2870` jugador → `+0x18` camión, `+0xb8` acoplado. En ambos, `+0x148` es la unidad de datos.
+- Unidad de datos `+0x30` → `+8` punteros a piezas, `+0x10` cantidad. El motor cambia la unidad cuando cambia el vehículo.
+- `0x900890` arma el texto SII para Convoy con las piezas cuyo dato (`0x76c990`) tiene `+0x110` distinto de cero.
+  Su comienzo usa la red, así que `readParts` repite sólo la parte del medio.
+- Controlador `+0x140`: bit 4 = piezas procesadas, bit 8 = sirvieron. Una pieza que falta se saltea; sin chasis falla todo.
+
 ## Plan
 
 1. **Observar** (`gaucho-client/observer`, hecho): verifica la versión exacta del

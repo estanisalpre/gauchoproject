@@ -18,14 +18,19 @@ server=$!
 trap 'kill $server 2>/dev/null || true' EXIT
 sleep 1
 run() { WSLENV=GAUCHO_HOME GAUCHO_HOME=$(wslpath -w "$home/$1") ./fake_game.exe gaucho.dll "$2" "$3"; }
-run Ana 7 100 & a=$!
+run Ana 9 100 & a=$!
 run Beto 3 120 & b=$!
+node ../test/parts.ts 4790 & c=$!
 sleep 2
 curl -sf localhost:4791/players; echo
-wait $a; wait $b
+wait $a; wait $b; wait $c
 tail -n +1 "$home"/server.log "$home"/*/gaucho.log
 grep -q "Aparece.*Beto" "$home"/Ana/gaucho.log
 grep -q "Se fue.*Beto" "$home"/Ana/gaucho.log
 grep -q "Aparece.*Ana" "$home"/Beto/gaucho.log
+grep -q "Piezas de.*camion: version 000000a1" "$home"/Ana/gaucho.log
+grep -q "Piezas de.*acoplado: version 000000a2" "$home"/Ana/gaucho.log
+grep -q "Piezas de.*camion: version 000000a3" "$home"/Ana/gaucho.log
+test "$(grep -c "Piezas de" "$home"/Ana/gaucho.log)" = 3  # cada version llega una sola vez
 grep -q "Plugin descargado" "$home"/Beto/gaucho.log
 echo "e2e: ok"

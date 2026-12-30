@@ -20,6 +20,8 @@ Obtener la IP local con `ipconfig` (por ejemplo `192.168.0.10`).
    que la caja quede sobre el mismo punto del fondo con la vista al frente y girada.
    En la primera prueba (ETS2 1.53, 1920x1057) dio 80.8.
 
+El bot copia el camión y el acoplado de quien juega, también cuando los cambia.
+
 Al girar la vista la caja se atrasa un instante y se acomoda al frenar: es el overlay, que no
 está sincronizado con el juego.
 
@@ -29,7 +31,8 @@ Para la segunda PC: `gaucho-client/pack.sh <IP del servidor>` arma `gaucho-clien
 copiar esa carpeta y abrir `instalar.bat` con ETS2 cerrado. Usar un `name` distinto en cada una.
 Ir a la misma ciudad y encontrarse.
 
-Con ETS2 1.53.3.14 cada uno ve un Scania real, con acoplado de lona si el otro lleva uno. Los choques
+Con ETS2 1.53.3.14 cada uno ve el camión y el acoplado del otro tal como son, y los cambios de color o piezas
+a los pocos segundos de salir del taller (falta probarlo en el juego). Los choques
 están activos, probados sólo con el bot: guardar la partida y empezar despacio, primero con
 el bot (`--quieto`). Si algo falla, `choques=0` en `gaucho.ini`.
 

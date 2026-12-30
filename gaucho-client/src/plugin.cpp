@@ -85,7 +85,11 @@ void loadConfig() {
 
 // ---------- Estado compartido ----------
 struct Remote { std::string name; Track track; double lastSeen = 0; bool solid = false, solidTrailer = false; };
-std::mutex stateMutex;  // protege local, camera y remotes
+std::mutex stateMutex;  // protege local, camera, remotes, partsOf y own
+/// Piezas de los demás. Duran toda la sesión: el servidor no repite lo confirmado aunque alguien deje de verse un rato.
+struct Parts { LoadoutPtr current[2]; LoadoutAssembler incoming[2]; };
+std::map<uint32_t, Parts> partsOf;
+struct Own { LoadoutPtr parts; bool confirmed = false; } own[2];  // camión y acoplado propios
 Vehicle local{};
 Camera camera;
 std::map<uint32_t, Remote> remotes;
@@ -124,6 +128,23 @@ void publish() {
     camera.orientation = cabinRotation * toRotation(telemetry.headOffset.orientation);
 }
 
+/// Cada 2 s mira si cambiaron las piezas propias, para que los demás lo vean enseguida.
+void watchOwnParts() {
+    static double next = 0;
+    const double now = nowMs();
+    if (!config.trucks || !telemetry.hasTruck || telemetry.paused || now < next) return;
+    next = now + 2000;
+    for (int slot = 0; slot < 2; ++slot) {
+        if (slot && !telemetry.trailerConnected) continue;
+        const LoadoutPtr parts = readOwnLoadout(slot);
+        if (!parts) continue;
+        std::lock_guard lock(stateMutex);
+        if (own[slot].parts && own[slot].parts->revision == parts->revision) continue;
+        own[slot] = {parts, false};
+        logLine("Piezas propias, %s: version %08x, %zu bytes, %.2f ms", slot ? "acoplado" : "camion", parts->revision, parts->data.size(), nowMs() - now);
+    }
+}
+
 /// Lleva los camiones reales a la posición suavizada de cada jugador.
 void moveTrucks() {
     if (!config.trucks) return;
@@ -133,7 +154,7 @@ void moveTrucks() {
         std::lock_guard lock(stateMutex);
         for (const auto& [id, r] : remotes)
             if (const Vehicle v = r.track.at(now); v.flags & HAS_POSITION) 
-                wanted.push_back({id, v.truck, v.speed, v.steering, v.lights, (v.flags & HAS_TRAILER) != 0, v.trailer});
+                wanted.push_back({id, v.truck, v.speed, v.steering, v.lights, (v.flags & HAS_TRAILER) != 0, v.trailer, {partsOf[id].current[0], partsOf[id].current[1]}});
     }
     const auto visible = updateTrucks(telemetry.hasTruck && !telemetry.paused, toPose(telemetry.truck), wanted);
     std::lock_guard lock(stateMutex);
@@ -146,7 +167,7 @@ void moveTrucks() {
 
 SCSAPI_VOID onFrameEnd(const scs_event_t, const void* const, const scs_context_t) {
     publish();
-    try { moveTrucks(); } catch (const std::exception& e) { logLine("Camiones: %s", e.what()); config.trucks = false; }
+    try { watchOwnParts(); moveTrucks(); } catch (const std::exception& e) { logLine("Camiones: %s", e.what()); config.trucks = false; }
 }
 SCSAPI_VOID onPause(const scs_event_t event, const void* const, const scs_context_t) {
     telemetry.paused = event == SCS_TELEMETRY_EVENT_paused;
@@ -212,12 +233,34 @@ void receiveSnapshot(const Snapshot& snapshot, double now) {
     }
 }
 
+template <class Part> void transmitParts(SOCKET s, Part m, int slot, const Loadout& l) {
+    for (size_t offset = 0; offset < l.data.size(); offset += kLoadoutChunk) {
+        const size_t size = (std::min)(kLoadoutChunk, l.data.size() - offset);
+        m.chunk = {uint8_t(slot), l.revision, uint16_t(l.data.size()), uint16_t(offset)};
+        memcpy(m.data, l.data.data() + offset, size);
+        send(s, reinterpret_cast<const char*>(&m), int(sizeof m - kLoadoutChunk + size), 0);
+    }
+}
+/// Guarda un pedazo de la lista de otro jugador. Devuelve si ya se puede confirmar.
+bool receiveParts(const PlayerLoadoutPart& m, size_t size) {
+    if (m.chunk.slot > 1) return false;
+    std::lock_guard lock(stateMutex);
+    Parts& parts = partsOf[m.playerId];
+    LoadoutPtr& current = parts.current[m.chunk.slot];
+    if (current && current->revision == m.chunk.revision) return true;
+    const LoadoutPtr complete = parts.incoming[m.chunk.slot].add(m.chunk, m.data, size);
+    if (!complete) return false;
+    current = complete;
+    logLine("Piezas de #%u, %s: version %08x, %zu bytes", m.playerId, m.chunk.slot ? "acoplado" : "camion", complete->revision, complete->data.size());
+    return true;
+}
+
 void networkLoop() {
     std::random_device random;
     SOCKET s = INVALID_SOCKET;
     uint64_t nonce = 0, session = 0;
     uint32_t seq = 0;
-    double nextHello = 0, nextState = 0, lastServer = 0;
+    double nextHello = 0, nextState = 0, nextParts = 0, lastServer = 0;
     int unanswered = 0;
     // Un socket nuevo toma la red actual: el viejo queda atado a la dirección que tenía la PC al abrirlo.
     const auto reopen = [&] { closesocket(s); s = INVALID_SOCKET; session = 0; unanswered = 0; connected = false; };
@@ -256,10 +299,22 @@ void networkLoop() {
             transmit(s, m);
         }
 
+        if (session && now >= nextParts) {
+            nextParts = now + 500;
+            for (int slot = 0; slot < 2; ++slot) {
+                LoadoutPtr parts;
+                { std::lock_guard lock(stateMutex); if (!own[slot].confirmed) parts = own[slot].parts; }
+                if (!parts) continue;
+                auto m = message<LoadoutPart>(LOADOUT);
+                m.session = session;
+                transmitParts(s, m, slot, *parts);
+            }
+        }
+
         fd_set readable; FD_ZERO(&readable); FD_SET(s, &readable);
         const timeval timeout{0, 5000};
         if (select(0, &readable, nullptr, nullptr, &timeout) > 0) {
-            char data[sizeof(Snapshot) + 1];
+            char data[2048];  // más que el paquete más grande (PLAYER_LOADOUT, 1019)
             const int n = recv(s, data, sizeof data, 0);  // un error ICMP devuelve -1: se ignora
             now = nowMs();
             Header h;
@@ -270,10 +325,22 @@ void networkLoop() {
                     Welcome m; memcpy(&m, data, sizeof m);
                     if (m.nonce == nonce) {
                         session = m.session; seq = 0; lastServer = now; connected = true;
+                        { std::lock_guard lock(stateMutex); for (Own& o : own) o.confirmed = false; partsOf.clear(); }
                         logLine("Conectado como #%u", m.playerId);
                     }
                 } else if (valid && h.type == REJECT && n == sizeof(Reject) && !session) {
                     logLine("Servidor lleno");
+                } else if (valid && h.type == LOADOUT_ACK && n == sizeof(LoadoutAck)) {
+                    LoadoutAck m; memcpy(&m, data, sizeof m);
+                    std::lock_guard lock(stateMutex);
+                    if (m.slot < 2 && own[m.slot].parts && own[m.slot].parts->revision == m.revision) own[m.slot].confirmed = true;
+                } else if (valid && h.type == PLAYER_LOADOUT && session && n > int(sizeof(PlayerLoadoutPart) - kLoadoutChunk) && n <= int(sizeof(PlayerLoadoutPart))) {
+                    PlayerLoadoutPart m; memcpy(&m, data, n);
+                    if (receiveParts(m, n - (sizeof m - kLoadoutChunk))) {
+                        auto ack = message<PlayerLoadoutAck>(PLAYER_LOADOUT_ACK);
+                        ack.session = session; ack.playerId = m.playerId; ack.slot = m.chunk.slot; ack.revision = m.chunk.revision;
+                        transmit(s, ack);
+                    }
                 } else if (valid && h.type == SNAPSHOT && session && n >= 7) {
                     Snapshot m; memcpy(&m, data, (std::min)(size_t(n), sizeof m));
                     if (m.count <= kMaxPerSnapshot && n == int(7 + m.count * sizeof(Player))) { lastServer = now; receiveSnapshot(m, now); }

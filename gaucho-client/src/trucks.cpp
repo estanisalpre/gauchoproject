@@ -11,6 +11,10 @@ constexpr DWORD kTimestamp = 0x67633623, kImageSize = 0x31f3000;
 constexpr uint32_t kSession = 0x2f57bc8;  // siempre existe; sin Convoy sus partes están en nulo
 constexpr uint32_t kManager = 0x2f57c48, kMainLoop = 0x93de5, kByteArrayTable = 0x1c152b8;
 constexpr uint32_t kNewController = 0x953d60, kCopyBytes = 0x160230, kSetFlag = 0x8fd900, kResetMotion = 0x7d7e70;
+// Lectura de las piezas propias, como lo hace el motor en 0x900890 para compartirlas en Convoy.
+constexpr uint32_t kGame = 0x2f57b38, kPlayer = 0x2870, kPartData = 0x76c990, kNewStream = 0x1ca590, kAddPart = 0x11eeac0,
+                   kWriteParts = 0x11eed00, kStreamSize = 0x1b43b0, kReadStream = 0x1b4240, kCompress = 0x2124b0,
+                   kReleaseParts = 0xb01b0, kDestroyFields = 0xa52d0, kFree = 0x18bfbb4;
 constexpr uint32_t kNewTrailer = 0x9488e0, kHitch = 0x12a9af0, kDestroy = 0x12a9c00;
 // Primeros bytes de cada función: si no coinciden, no es el ejecutable estudiado.
 struct Check { uint32_t rva; uint8_t bytes[8]; };
@@ -21,11 +25,22 @@ constexpr Check kChecks[] = {{kNewController, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x5
                              {kCopyBytes, {0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C}},
                              {kSetFlag, {0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x48, 0x83}},
                              {kResetMotion, {0xC6, 0x01, 0x00, 0x33, 0xC0, 0x48, 0x89, 0x41}}};
+constexpr Check kReadChecks[] = {{kPartData, {0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83}},
+                                 {kNewStream, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74}},
+                                 {kAddPart, {0x48, 0x85, 0xD2, 0x0F, 0x84, 0x91, 0x00, 0x00}},
+                                 {kWriteParts, {0x48, 0x89, 0x5C, 0x24, 0x20, 0x89, 0x54, 0x24}},
+                                 {kStreamSize, {0x40, 0x53, 0x48, 0x83, 0xEC, 0x70, 0x33, 0xC0}},
+                                 {kReadStream, {0x48, 0x89, 0x5C, 0x24, 0x10, 0x56, 0x48, 0x83}},
+                                 {kCompress, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74}},
+                                 {kReleaseParts, {0x48, 0x3B, 0xCA, 0x0F, 0x84, 0x9C, 0x00, 0x00}},
+                                 {kDestroyFields, {0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x74}},
+                                 {kFree, {0xC7, 0x44, 0x24, 0x10, 0x00, 0x00, 0x00, 0x00}}};
 constexpr uint8_t kVisible = 0xB3;  // banderas del vehículo que el motor exige para mostrarlo
 constexpr uint8_t kLoaded = 0x80;
 constexpr double kSpawnMeters = 300, kRemoveMeters = 400;
 constexpr size_t kMaxTrucks = 8;
 constexpr uint16_t kLocalOwner = 1;
+constexpr ULONGLONG kWaitParts = 3000;  // cuánto esperar la lista antes de usar el modelo de reemplazo
 
 struct Id { uint16_t owner, index, zero; };
 struct ByteArray { uint64_t table; const uint8_t* data; uint64_t size, capacity; };
@@ -39,6 +54,7 @@ struct Unit {
     const Kind* kind = &kCab;
     uint64_t controller = 0;
     uint16_t owner = 0;
+    LoadoutPtr parts;  // nulo: modelo de reemplazo
     Pose pose{};
     float speed = 0;
     int8_t steering = 0;
@@ -46,7 +62,7 @@ struct Unit {
     ULONGLONG created = 0, refreshed = 0, reported = 0, moved = 0;
     int64_t clock = 0;
     uint32_t state[4]{};
-    bool visible = false;
+    bool visible = false, rejected = false;
 };
 struct Truck { Unit cab, trailer; bool hitched = false; };
 
@@ -54,6 +70,10 @@ Logger logLine = nullptr;
 uint64_t base = 0;
 bool enabled = false, solid = true;
 std::map<uint32_t, Truck> trucks;
+/// Lo que se recuerda de un jugador aunque se rearme su camión.
+struct Memory { ULONGLONG since = 0; uint32_t bad[2]{}; };
+std::map<uint32_t, Memory> memories;
+bool reading = false;
 alignas(16) uint8_t emptySession[0x5000];  // sesión en cero para los controladores
 
 template <class T> T& at(uint64_t object, uint32_t offset) { return *reinterpret_cast<T*>(object + offset); }
@@ -63,7 +83,7 @@ uint64_t vehicleOf(const Unit& t) { return at<uint64_t>(t.controller, 0x218); }
 
 int describe(const char* step, EXCEPTION_POINTERS* e) {
     const auto& r = *e->ExceptionRecord;
-    logLine("EXCEPCION en '%s': codigo %lx, juego+%llx, acceso %llx; vuelven las cajas", step, r.ExceptionCode,
+    logLine("EXCEPCION en '%s': codigo %lx, juego+%llx, acceso %llx; se deja de usar", step, r.ExceptionCode,
             uint64_t(r.ExceptionAddress) - base, r.NumberParameters > 1 ? uint64_t(r.ExceptionInformation[1]) : 0);
     CONTEXT c = *e->ContextRecord;
     for (int i = 0; i < 16 && c.Rip; ++i) {
@@ -93,12 +113,12 @@ void lendOptions(bool lend) {
     } else if (!lend && slot == uint64_t(sessionOptions)) slot = 0;
 }
 /// Ejecuta un paso; si el motor falla se anota y no se vuelve a tocar nada.
-template <class T> bool attempt(const char* step, void (*action)(T&), T& target) {
-    if (!enabled) return false;
+template <class T> bool attempt(const char* step, void (*action)(T&), T& target, bool& working = enabled) {
+    if (!working) return false;
     __try { lendOptions(true); action(target); }
-    __except (describe(step, GetExceptionInformation())) { enabled = false; }
+    __except (describe(step, GetExceptionInformation())) { working = false; }
     lendOptions(false);
-    return enabled;
+    return working;
 }
 
 /// El motor sólo admite estos cambios desde su hilo principal.
@@ -179,7 +199,9 @@ void addVehicle(Unit& t) {
     if (!vehicleOf(t) || at<uint64_t>(vehicleOf(t), 0) != base + t.kind->vehicleTable) { logLine("Vehiculo inesperado"); enabled = false; }
 }
 void addParts(Unit& t) {
-    const ByteArray parts{base + kByteArrayTable, t.kind->parts, t.kind->size, t.kind->size};
+    const uint8_t* data = t.parts ? t.parts->data.data() : t.kind->parts;
+    const uint64_t size = t.parts ? t.parts->data.size() : t.kind->size;
+    const ByteArray parts{base + kByteArrayTable, data, size, size};
     at<uint64_t>(t.controller, 0x240) = 0;
     call<void>(base + kCopyBytes, t.controller + 0x230, &parts);
     at<uint32_t>(t.controller, 0x140) |= 2;  // piezas pendientes: el motor las carga solo
@@ -209,6 +231,8 @@ void findVehicle(Unit& t) {
         for (uint64_t i = 0; i < at<uint64_t>(manager, t.kind->list + 8); ++i) found |= at<uint64_t*>(manager, t.kind->list)[i] == vehicle;
     if (!found) { t.controller = 0; return; }
     t.visible = (at<uint8_t>(vehicle, 0x210) & kVisible) == kVisible;
+    // 4: ya procesó las piezas; 8: sirvieron. Falla, por ejemplo, si acá falta el DLC del chasis.
+    t.rejected = (at<uint32_t>(t.controller, 0x140) & 0xc) == 4;
 }
 void report(Unit& t) {
     const uint64_t vehicle = vehicleOf(t), body = at<uint64_t>(vehicle, 0x10);
@@ -223,6 +247,54 @@ void report(Unit& t) {
     const double x = p.x + p.sectorX * 512.0 - t.pose.x, y = p.y - t.pose.y, z = p.z + p.sectorZ * 512.0 - t.pose.z;
     logLine("  %s %.1f s: banderas %04x, movimiento %u, superpuesto %u, choque %u, %.1f km/h, a %.2f m de lo pedido", t.kind->name,
             (now - t.created) / 1000.0, state[0], state[1], state[2], state[3], t.speed * 3.6, std::sqrt(x * x + y * y + z * z));
+}
+/// Lista leída del juego. Buffers fijos: el motor escribe acá y no hay nada que liberar si falla.
+struct Reading { int slot; uint64_t textSize, packedSize; };
+char readText[0x8000];
+ByteArray packed{};
+bool alive(uint64_t unit) { return unit && at<uint32_t>(unit, 8) >> 31; }
+void readParts(Reading& r) {
+    r.textSize = r.packedSize = 0;
+    const uint64_t game = at<uint64_t>(base, kGame), player = game ? at<uint64_t>(game, kPlayer) : 0;
+    const uint64_t vehicle = player ? at<uint64_t>(player, r.slot ? 0xb8 : 0x18) : 0;
+    const uint64_t info = vehicle ? at<uint64_t>(vehicle, 0x148) : 0;
+    if (!alive(info)) return;
+    const uint64_t list = at<uint64_t>(info, 0x30), count = list ? at<uint64_t>(list, 0x10) : 0;
+    if (!count || count > 300) return;
+
+    uint64_t stream = 0;
+    call<uint64_t>(base + kNewStream, &stream);
+    // Objeto que escribe unidades SII, armado igual que en la pila de 0x900890.
+    alignas(16) uint8_t memory[0x190]{};
+    const uint64_t w = uint64_t(memory);
+    at<uint64_t>(w, 0) = stream;
+    at<uint64_t>(w, 0x18) = base + 0x1c0fca0;
+    at<uint64_t>(w, 0x48) = base + 0x1d30688;
+    at<uint64_t>(w, 0x50) = w + 0x68;
+    at<uint64_t>(w, 0x60) = 12;
+    for (uint64_t i = 0; i < count; ++i) {
+        const uint64_t part = at<uint64_t*>(list, 8)[i];
+        if (!part) continue;
+        const uint64_t data = call<uint64_t>(base + kPartData, part);
+        if (alive(data) && at<uint8_t>(data, 0x110)) call<void>(base + kAddPart, w, part);  // +0x110: visible para otros
+    }
+    call<void>(base + kWriteParts, w, uint32_t(0));
+    const uint64_t size = call<uint64_t>(base + kStreamSize, stream);
+    if (size && size < sizeof readText) {
+        call<uint8_t>(base + kReadStream, stream, readText, size, uint64_t(0));
+        packed.table = base + kByteArrayTable;
+        if (call<uint8_t>(base + kCompress, &packed, readText, size, uint32_t(1))) { r.textSize = size; r.packedSize = packed.size; }
+    }
+    // Cierre, en el mismo orden que el motor: quita la marca de cada pieza y libera lo pedido.
+    const uint64_t items = at<uint64_t>(w, 0x20), n = at<uint64_t>(w, 0x28);
+    for (uint64_t i = 0; i < n; ++i)
+        if (const uint64_t part = at<uint64_t>(items, uint32_t(i * 8)); alive(part))
+            InterlockedAnd(&at<volatile long>(part, 8), long(0xefffffff));
+    if (n) call<void>(base + kReleaseParts, items + (n - 1) * 8, items - 8);
+    at<uint64_t>(w, 0x28) = 0;
+    call<void>(base + kDestroyFields, w + 0x48);
+    if (items) call<void>(base + kFree, items);
+    if (stream) call<void>(method(stream, 0), stream, uint32_t(1));
 }
 void convoyOpen(Unit& t) {
     const uint64_t session = at<uint64_t>(base, kSession);
@@ -244,18 +316,34 @@ bool move(Unit& t) {
     }
     return attempt("informar", report, t);
 }
+/// La lista a usar para un jugador: la suya, salvo que este juego ya la haya rechazado.
+LoadoutPtr usable(const RemoteTruck& r, int slot) {
+    const LoadoutPtr& p = r.parts[slot];
+    return p && !p->data.empty() && p->revision != memories[r.id].bad[slot] ? p : nullptr;
+}
+uint32_t revision(const LoadoutPtr& p) { return p ? p->revision : 0; }
+/// ¿Hay que rearmar el vehículo? Porque cambió la lista o porque la actual no sirvió.
+bool outdated(const RemoteTruck& r, int slot, const Unit& t) {
+    if (t.controller && t.parts && t.rejected && memories[r.id].bad[slot] != t.parts->revision) {
+        memories[r.id].bad[slot] = t.parts->revision;
+        logLine("Este juego no puede mostrar el %s de #%u (falta un DLC o un mod): va el de reemplazo", t.kind->name, r.id);
+    }
+    return revision(usable(r, slot)) != revision(t.parts);
+}
 void aim(Truck& t, const RemoteTruck& r) {
     t.cab.pose = r.pose; t.trailer.pose = r.trailer;
     t.cab.speed = t.trailer.speed = r.speed;
     t.cab.steering = r.steering; t.cab.lights = r.lights;
 }
 /// Crea, mueve, engancha o retira el acoplado. Falso si el motor falló.
-bool updateTrailer(uint32_t id, Truck& t, bool towing) {
+bool updateTrailer(uint32_t id, Truck& t, const RemoteTruck* r) {
     Unit& trailer = t.trailer;
+    bool towing = r != nullptr;
     if (trailer.controller) {
         if (!attempt("buscar", findVehicle, trailer)) return false;
         if (!trailer.controller) { logLine("El juego retiro el acoplado de #%u", id); t.hitched = false; }
     }
+    if (r && trailer.controller && outdated(*r, 1, trailer)) towing = false;  // se retira y vuelve con las piezas nuevas
     if (!trailer.controller) {
         if (!towing || !loaded(t.cab) || !onMainThread()) return true;
         logLine("Creando acoplado para #%u", id);
@@ -263,6 +351,7 @@ bool updateTrailer(uint32_t id, Truck& t, bool towing) {
         const float speed = trailer.speed;
         trailer = {};
         trailer.pose = pose; trailer.speed = speed;
+        trailer.parts = usable(*r, 1);
         return create(trailer, kTrailer, t.cab.owner);
     }
     if (!towing) {
@@ -280,11 +369,25 @@ bool initTrucks(Logger logger, bool collisions) {
     logLine = logger;
     solid = collisions;
     trucks.clear();
+    memories.clear();
     base = reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr));
     const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + reinterpret_cast<const IMAGE_DOS_HEADER*>(base)->e_lfanew);
     enabled = nt->FileHeader.TimeDateStamp == kTimestamp && nt->OptionalHeader.SizeOfImage == kImageSize;
     for (const Check& c : kChecks) enabled = enabled && !memcmp(reinterpret_cast<const void*>(base + c.rva), c.bytes, 8);
+    reading = enabled;
+    for (const Check& c : kReadChecks) reading = reading && !memcmp(reinterpret_cast<const void*>(base + c.rva), c.bytes, 8);
     return enabled;
+}
+
+LoadoutPtr readOwnLoadout(int slot) {
+    if (!reading || !enabled || !onMainThread()) return nullptr;
+    Reading r{slot, 0, 0};
+    if (!attempt("leer piezas", readParts, r, reading)) { logLine("No se leen mas las piezas propias: los demas veran el modelo de reemplazo"); return nullptr; }
+    if (!r.packedSize || r.packedSize > kLoadoutMax) return nullptr;
+    auto result = std::make_shared<Loadout>();
+    result->revision = revisionOf({readText, size_t(r.textSize)});
+    result->data.assign(packed.data, packed.data + r.packedSize);
+    return result;
 }
 
 std::map<uint32_t, Shown> updateTrucks(bool driving, const Pose& self, const std::vector<RemoteTruck>& remotes) {
@@ -301,8 +404,9 @@ std::map<uint32_t, Shown> updateTrucks(bool driving, const Pose& self, const std
         for (const auto& r : remotes) if (r.id == it->first && driving && distance(r.pose) < kRemoveMeters) wanted = &r;
         if (wanted) aim(t, *wanted);
         if (!attempt("buscar", findVehicle, t.cab)) return visible;
+        if (wanted && t.cab.controller && outdated(*wanted, 0, t.cab)) wanted = nullptr;  // vuelve en el próximo cuadro
         // El acoplado se retira antes que el camión del que cuelga.
-        if (!updateTrailer(it->first, t, wanted && wanted->towing && t.cab.controller)) return visible;
+        if (!updateTrailer(it->first, t, wanted && wanted->towing && t.cab.controller ? wanted : nullptr)) return visible;
         if (!t.cab.controller) logLine("El juego retiro el camion de #%u", it->first);
         else if (!wanted) {
             if (!attempt("borrar", removeVehicle, t.cab)) return visible;
@@ -316,15 +420,23 @@ std::map<uint32_t, Shown> updateTrucks(bool driving, const Pose& self, const std
         it = trucks.erase(it);
         if (trucks.empty() && !attempt("voz", removeVoice, probe)) return visible;
     }
+    for (auto it = memories.begin(); it != memories.end();) {
+        const bool present = std::any_of(remotes.begin(), remotes.end(), [&](const RemoteTruck& r) { return r.id == it->first; });
+        it = present ? std::next(it) : memories.erase(it);
+    }
     if (!driving) return visible;
     for (const auto& r : remotes) {
         if (trucks.count(r.id) || trucks.size() >= kMaxTrucks || distance(r.pose) > kSpawnMeters) continue;
+        Memory& memory = memories[r.id];
+        if (!memory.since) memory.since = GetTickCount64();
+        if (!r.parts[0] && GetTickCount64() - memory.since < kWaitParts) continue;
         if (!onMainThread()) { logLine("Los cuadros no llegan por el hilo principal: sin camiones reales"); enabled = false; break; }
         static uint16_t owner = 10;
         if (++owner < 10) owner = 10;
         Truck t;
         aim(t, r);
-        logLine("Creando camion para #%u a %.0f m", r.id, distance(r.pose));
+        t.cab.parts = usable(r, 0);
+        logLine("Creando camion para #%u a %.0f m, %s", r.id, distance(r.pose), t.cab.parts ? "el suyo" : "de reemplazo");
         if (!attempt("voz", placeVoice, probe) || !create(t.cab, kCab, owner)) break;
         trucks[r.id] = t;
         break;  // como mucho uno por cuadro

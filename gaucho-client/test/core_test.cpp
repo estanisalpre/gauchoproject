@@ -54,6 +54,20 @@ int main(int argc, char** argv) {
     wheel.add(left, 1000); wheel.add(right, 1050);
     CHECK(std::abs(wheel.at(1025 + Track::kDelayMs).steering) <= 1 && wheel.at(9000).steering == -100 && wheel.at(9000).lights == BRAKE);
 
+    const std::string sii = "SiiNunit\n{\nvehicle_accessory : _nameless.1.a {\n data_path: \"/def/vehicle/a.sii\"\n wear: 0.1\n}\n}\n";
+    const auto with = [&](const char* from, const char* to) { std::string t = sii; return t.replace(t.find(from), strlen(from), to); };
+    CHECK(revisionOf(sii) == revisionOf(with("0.1", "0.25")) && revisionOf(sii) == revisionOf(with("1.a", "7.f3")));
+    CHECK(revisionOf(sii) != revisionOf(with("a.sii", "b.sii")) && revisionOf(sii) != revisionOf(with("accessory", "addon_accessory")));
+    std::vector<uint8_t> list(2500);
+    for (size_t i = 0; i < list.size(); ++i) list[i] = uint8_t(i * 7);
+    LoadoutAssembler joiner;
+    const auto give = [&](uint32_t revision, uint16_t offset, size_t size) { return joiner.add({0, revision, 2500, offset}, list.data() + offset, size); };
+    CHECK(!give(5, 2000, 500) && !give(5, 0, 1000) && !give(5, 0, 1000) && !give(5, 1000, 999));
+    const LoadoutPtr joined = give(5, 1000, 1000);
+    CHECK(joined && joined->revision == 5 && joined->data == list);
+    CHECK(!give(6, 0, 1000) && !give(7, 1000, 1000) && !give(7, 2000, 500));  // no mezcla versiones
+    CHECK(!joiner.add({0, 7, 9000, 0}, list.data(), 1000) && !give(0, 0, 1000));
+
     char name[kNameBytes]{};
     writeName(name, std::string(23, 'a') + "\xC3\xB1");
     CHECK(readName(name) == std::string(23, 'a'));

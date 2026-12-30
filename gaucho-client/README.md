@@ -4,7 +4,10 @@ Plugin de ETS2 (`gaucho.dll`). Lee la telemetría con el SDK oficial de SCS, la 
 `gaucho-server` y dibuja a los demás jugadores en una ventana transparente sobre el juego.
 
 Con ETS2 1.53.3.14 muestra camiones y acoplados reales, creados con funciones internas del juego
-(`src/trucks.cpp`). Todos se ven como un Scania R con acoplado de lona. Con cualquier otra versión no
+(`src/trucks.cpp`). Cada 2 s lee las piezas del camión y del acoplado propios; si
+cambiaron, las manda y los demás los rearman. Si en una PC no se puede armar un vehículo (le falta el
+DLC o el mod del chasis) o no llega su lista en 3 s, ahí se ve un Scania R con acoplado de lona.
+**Falta probar en el juego la lectura y el rearmado.** Con cualquier otra versión no
 toca el juego y dibuja una caja de alambre, que sólo coincide con la cámara interior.
 
 En `gaucho.ini`: `camiones=0` vuelve a las cajas; `choques=0` hace que los camiones se atraviesen.

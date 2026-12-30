@@ -2,6 +2,7 @@
 // Uso: node tools/bot.ts [host] [nombre] [x y z]
 // Sin coordenadas, sigue al primer jugador real que vea.
 // Con --quieto se cruza 30 m delante de ese jugador y no se mueve (para calibrar el fov).
+// Copia el camión y el acoplado de ese jugador, también cuando los cambia.
 // Cada 5 s simula un bache: se hamaca y se calma, como con la suspensión (el bot no tiene física).
 // Cambia de luces cada 4 s; quieto, además mueve el volante de lado a lado.
 import { createSocket } from 'node:dgram';
@@ -17,16 +18,31 @@ let startAngle = 0;
 
 const udp = createSocket('udp4');
 let nonce = randomBytes(8).readBigUInt64LE();
-let session: bigint | null = null, seq = 0, lastServer = 0;
+let session: bigint | null = null, seq = 0, lastServer = 0, copied: number | null = null;
+const incoming = [new proto.Assembler(), new proto.Assembler()];
+const mirror: ({ loadout: proto.Loadout; acked: boolean } | null)[] = [null, null];
 udp.on('message', data => {
   const m = proto.decodeServer(data);
   if (m?.type === 'welcome' && m.nonce === nonce) {
     if (session === null) console.log(`Conectado como #${m.id}`);
     session = m.session; lastServer = performance.now();
+    for (const l of mirror) if (l) l.acked = false;
   } else if (m?.type === 'reject' && m.nonce === nonce) console.log('Servidor lleno');
-  else if (m?.type === 'snapshot') {
+  else if (m?.type === 'loadoutAck') {
+    const l = mirror[m.slot];
+    if (l?.loadout.revision === m.revision) l.acked = true;
+  } else if (m?.type === 'playerLoadout' && session !== null) {
+    const { slot, revision } = m.chunk;
+    const loadout = m.id === copied && mirror[slot]?.loadout.revision !== revision ? incoming[slot]!.add(m.chunk) : null;
+    if (loadout) {
+      mirror[slot] = { loadout, acked: false };
+      console.log(`Copio ${slot ? 'el acoplado' : 'el camión'} (${loadout.data.length} bytes)`);
+    }
+    if (m.id !== copied || mirror[slot]?.loadout.revision === revision) udp.send(proto.encodePlayerLoadoutAck(session, m.id, slot, revision), port, host);
+  } else if (m?.type === 'snapshot') {
     lastServer = performance.now();
     const target = m.players.find(p => !p.name.startsWith('Bot'));
+    if (target) copied = target.id;
     if (!center && target) {
       const { x, y, z, heading } = target.vehicle.truck;
       center = { x, y, z };
@@ -61,6 +77,10 @@ setInterval(() => {
     flags: center ? proto.Flag.POSITION | proto.Flag.TRAILER : 0,
   }), port, host);
 }, 50);
+setInterval(() => {
+  if (session === null) return;
+  mirror.forEach((l, slot) => { if (l && !l.acked) for (const b of proto.encodeLoadout(session!, slot, l.loadout)) udp.send(b, port, host); });
+}, 500);
 process.once('SIGINT', () => {
   if (session === null) process.exit(0);
   udp.send(proto.encodeBye(session), port, host, () => process.exit(0));
