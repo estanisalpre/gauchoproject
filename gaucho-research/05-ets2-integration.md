@@ -84,10 +84,11 @@ derivada (correlación 0,99 a 1,00).
    Volante: controlador +0x151 (i8, positivo a la izquierda; +0x150 es el valor anterior).
    Luces: controlador +0x25c (+0x258 el anterior): 1 posición, 2 bajas, 4 altas, 0x20 freno,
    0x40 giro izquierdo, 0x80 giro derecho, 0x100 marcha atrás; en Convoy 0x5000 está siempre
-   puesto con el camión encendido. Escritos por el plugin, falta verlos en el juego.
+   puesto con el camión encendido. Verificados en el juego.
    Las piezas viajan como texto SII comprimido con zlib (controlador +0x230).
 3. **Mover** ese vehículo con las posiciones de `gaucho-server`.
-4. **Choques y acoplado** (escrito, falta probar en el juego):
+4. **Choques y acoplado.** Probado en el juego con el bot: chocan camión y acoplado, que queda bien
+   enganchado; también se ven el giro de las ruedas y las luces.
    - Cuerpo físico = vehículo +0x10; estado en +0xa0. 7 fantasma (2 s al aparecer o teletransportarse)
      → 6 espera a no estar superpuesto → 5 → 2 sólido. Un golpe lo pasa a 4 (suelto, 0,2 s) y
      después a 3 (vuelve a su lugar en 4 s). La bandera 4 del vehículo lo deja fantasma para siempre.
@@ -97,6 +98,9 @@ derivada (correlación 0,99 a 1,00).
      lo engancha y une los cuerpos; el motor corrige su posición según la quinta rueda.
    - Entrada 9 del controlador (`0x12a9c00`) desengancha y retira. Hay que retirar primero el
      acoplado: al soltarlo de un camión que se destruye, el motor lo anota en la sesión, que no tenemos.
+   - Al soltar el acoplado, `0x8fde90` lee sesión +0x68 (+0x253) sin comprobar que exista: sin Convoy es
+     nulo y fallaba, dejando los modelos huérfanos. `lendOptions` presta un objeto en cero durante
+     cada llamada nuestra. Lo mismo pasaría al volver a acercarse un vehículo ya cargado.
    - Las luces del acoplado las copia del camión; sus campos +0x258/+0x25c significan otra cosa.
 5. Camión, acoplado y accesorios propios de cada jugador.
 

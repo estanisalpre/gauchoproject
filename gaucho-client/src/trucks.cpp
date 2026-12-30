@@ -75,11 +75,29 @@ int describe(const char* step, EXCEPTION_POINTERS* e) {
     }
     return EXCEPTION_EXECUTE_HANDLER;
 }
+uint64_t answerNo() { return 0; }
+uint64_t voiceTable[64];  // tabla de funciones de los objetos que ponemos en la sesión
+
+// Cuando un vehículo vuelve a quedar activo (al soltar el acoplado o acercarse de nuevo) el motor lee
+// una opción en sesión +0x68 (+0x253) sin mirar si existe. Sin Convoy es nulo: prestamos uno con todo
+// en cero sólo mientras dura nuestra llamada, porque el resto del juego sí distingue el nulo.
+alignas(16) uint64_t sessionOptions[0x200]{};
+void lendOptions(bool lend) {
+    const uint64_t session = at<uint64_t>(base, kSession);
+    if (!session) return;
+    uint64_t& slot = at<uint64_t>(session, 0x68);
+    if (lend && !slot) {
+        for (uint64_t& entry : voiceTable) entry = uint64_t(&answerNo);
+        sessionOptions[0] = uint64_t(voiceTable);
+        slot = uint64_t(sessionOptions);
+    } else if (!lend && slot == uint64_t(sessionOptions)) slot = 0;
+}
 /// Ejecuta un paso; si el motor falla se anota y no se vuelve a tocar nada.
 template <class T> bool attempt(const char* step, void (*action)(T&), T& target) {
     if (!enabled) return false;
-    __try { action(target); }
+    __try { lendOptions(true); action(target); }
     __except (describe(step, GetExceptionInformation())) { enabled = false; }
+    lendOptions(false);
     return enabled;
 }
 
@@ -93,8 +111,6 @@ bool onMainThread() {
 
 // El motor le pregunta a la sesión (+0x40) si cada jugador habla o está silenciado. Sin Convoy ese
 // objeto no existe, así que ponemos uno que a todo responde que no.
-uint64_t answerNo() { return 0; }
-uint64_t voiceTable[64];
 uint64_t voice[8]{};
 void placeVoice(Unit&) {
     for (uint64_t& entry : voiceTable) entry = uint64_t(&answerNo);
